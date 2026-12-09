@@ -208,6 +208,21 @@ final class PoseScoreTests: XCTestCase {
         XCTAssertEqual(PoseScore.read(j)?.rejected, "arm blocking a shoulder")
     }
 
+    func testAbsAndThighIsNotHandOverFace() {
+        let r = PoseScore.read(front(["left_forearm_joint": (0.18, 0.82, 0.9), "right_forearm_joint": (0.82, 0.82, 0.9),
+                                      "left_hand_joint": (0.44, 0.86, 0.8), "right_hand_joint": (0.56, 0.86, 0.8)]))
+        XCTAssertEqual(r?.label, "abs-thigh")
+    }
+
+    func testPosePlanForPushDay() {
+        let ids = PhysiquePose.plan(for: ["Chest", "Shoulders", "Triceps"]).map(\.id)
+        XCTAssertEqual(ids.first, "front")
+        XCTAssertTrue(ids.contains("front-crab"))
+        XCTAssertTrue(ids.contains("side-triceps"))
+        XCTAssertLessThanOrEqual(ids.count, 6)
+        XCTAssertNotNil(PhysiquePose.named("side-chest"))
+    }
+
     func testSideTricepsPose() {
         let j: [String: PoseScore.Joint] = [
             "head_joint": (0.45, 0.84, 0.9), "left_shoulder_1_joint": (0.50, 0.66, 0.9), "right_shoulder_1_joint": (0.56, 0.66, 0.5),

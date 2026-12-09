@@ -563,6 +563,13 @@ enum PoseScore {
             return up ? PoseRead(label: "back-double", tags: ["Back", "Biceps", "Shoulders"] + legTags, flex: 1, quality: quality, rejected: nil)
                       : PoseRead(label: "back", tags: ["Back"] + legTags, flex: 0.4, quality: quality, rejected: nil)
         }
+        // Hands behind the head with both elbows high and wide: abs and thigh, not a hand over the face.
+        // (Double biceps differs: elbows sit at shoulder height and the fists are well above them.)
+        if up, let a = le, let b = re, a.y > neckY + torso * 0.15, b.y > neckY + torso * 0.15,
+           abs(a.x - midX) > sw * 0.5, abs(b.x - midX) > sw * 0.5,
+           wrists.allSatisfy({ abs($0.x - midX) < sw * 0.5 && $0.y - min(a.y, b.y) < torso * 0.15 }) {
+            return PoseRead(label: "abs-thigh", tags: ["Front", "Abs"] + legTags, flex: 0.9, quality: quality, rejected: nil)
+        }
         if wrists.contains(where: { $0.y > neckY + torso * 0.15 && abs($0.x - midX) < sw * 0.3 }) { return reject("hand over face") }
         // An arm reaching across the body (but not hands meeting in the middle).
         for (w, s) in [(lw, ls), (rw, rs)] {
@@ -579,5 +586,47 @@ enum PoseScore {
             return PoseRead(label: "front-spread", tags: ["Front", "Back", "Shoulders"] + legTags, flex: 0.8, quality: quality, rejected: nil)
         }
         return PoseRead(label: "front", tags: ["Front"] + legTags, flex: 0.2, quality: quality, rejected: nil)
+    }
+}
+
+/// Standard physique poses: name, what they show, and how to hit them.
+struct PhysiquePose: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let tags: [String]
+    let cue: String
+
+    static let all: [PhysiquePose] = [
+        PhysiquePose(id: "front", name: "Front relaxed", tags: ["Front"],
+                     cue: "Face the camera, feet shoulder-width, arms slightly out. Stand tall and lightly spread your lats."),
+        PhysiquePose(id: "front-double", name: "Front double biceps", tags: ["Front", "Biceps", "Shoulders"],
+                     cue: "Arms up, elbows at shoulder height, fists by your ears. Squeeze biceps and flare your lats."),
+        PhysiquePose(id: "front-spread", name: "Front lat spread", tags: ["Front", "Back", "Shoulders"],
+                     cue: "Fists on your hips. Push your elbows forward and out to widen your back."),
+        PhysiquePose(id: "front-crab", name: "Most muscular", tags: ["Front", "Chest", "Shoulders", "Triceps"],
+                     cue: "Lean in a little, bring your fists together in front of your waist and crush your chest and arms."),
+        PhysiquePose(id: "abs-thigh", name: "Abs and thigh", tags: ["Front", "Abs"],
+                     cue: "Hands behind your head, one leg forward. Breathe out and crunch your abs."),
+        PhysiquePose(id: "side-chest", name: "Side chest", tags: ["Side", "Chest", "Biceps", "Shoulders"],
+                     cue: "Turn sideways. Front arm bent at 90°, grab that wrist with your other hand, push your chest up."),
+        PhysiquePose(id: "side-triceps", name: "Side triceps", tags: ["Side", "Triceps", "Shoulders"],
+                     cue: "Turn sideways. Front arm straight down, clasp your hands behind your back, press the arm into your side."),
+        PhysiquePose(id: "side", name: "Side relaxed", tags: ["Side"],
+                     cue: "Turn 90° to the camera, arms relaxed, stand tall."),
+        PhysiquePose(id: "back-double", name: "Back double biceps", tags: ["Back", "Biceps", "Shoulders"],
+                     cue: "Face away. Arms up like the front double biceps and squeeze your shoulder blades together."),
+        PhysiquePose(id: "back", name: "Back relaxed", tags: ["Back"],
+                     cue: "Face away, arms slightly out, spread your lats."),
+    ]
+
+    static func named(_ id: String) -> PhysiquePose? { all.first { $0.id == id } }
+
+    /// Poses to film for the muscles you trained: front relaxed, every pose showing one of them, then side and back. At most 6.
+    static func plan(for muscles: [String]) -> [PhysiquePose] {
+        let want = Set(muscles.map(PhotoTag.forMuscle))
+        let flexes = all.filter { p in p.id.contains("-") && (want.isEmpty || !want.isDisjoint(with: p.tags)) }
+        var out = [all[0]] + flexes.prefix(4)
+        for id in ["side", "back"] where out.count < 6 { if let p = named(id) { out.append(p) } }
+        return out
     }
 }

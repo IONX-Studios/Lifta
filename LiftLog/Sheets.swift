@@ -237,7 +237,7 @@ struct CheckInSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \BodyLog.date, order: .reverse) private var logs: [BodyLog]
     @State private var weight: Double?
-    @State private var photos: [PendingPhoto] = []
+    @State private var photos: [BodyLog] = []
     @State private var measures: [String: Double] = [:]
     @State private var pump: [String: Int] = [:]
 
@@ -285,7 +285,7 @@ struct CheckInSheet: View {
                     }
                 }
                 Section {
-                    PhotoBatch(photos: $photos, defaultTag: muscles.first.map(PhotoTag.forMuscle) ?? "Front", muscles: muscles)
+                    PhotoBatch(added: $photos, workoutStart: workout?.start, defaultTag: muscles.first.map(PhotoTag.forMuscle) ?? "Front", muscles: muscles)
                 } header: { Text("Progress photos") } footer: {
                     Text("Same spot, same light, same time of day makes the comparison fair.")
                 }
@@ -324,7 +324,6 @@ struct CheckInSheet: View {
             ctx.insert(BodyLog(weight: weight, photo: nil))
             HealthSync.save(weight: weight)
         }
-        Store.savePhotos(photos, workoutStart: workout?.start, ctx)
         for (n, v) in measures { ctx.insert(Measurement(name: n, value: v)) }
         if let workout, !pump.isEmpty { workout.pump = pump }
         try? ctx.save()
@@ -395,7 +394,7 @@ struct FinishSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(RestTimer.self) private var timer
     @State private var checkIn = false
-    @State private var photos: [PendingPhoto] = []
+    @State private var photos: [BodyLog] = []
 
     var body: some View {
         let rests = workout.allSets.compactMap(\.restTaken)
@@ -415,7 +414,7 @@ struct FinishSheet: View {
                     Section { HStack { Text("Longest rest"); Spacer(); Text("\(fmtTime(l.0)) on \(l.1)").foregroundStyle(.orange) } }
                 }
                 Section {
-                    PhotoBatch(photos: $photos, defaultTag: workout.sortedEntries.first.map { PhotoTag.forMuscle($0.muscle) } ?? "Front",
+                    PhotoBatch(added: $photos, workoutStart: workout.start, defaultTag: workout.sortedEntries.first.map { PhotoTag.forMuscle($0.muscle) } ?? "Front",
                                muscles: workout.sortedEntries.map(\.muscle))
                 } header: { Text("Photos · add now or later") } footer: {
                     Text("You can also add photos to this workout later from Progress › History.")
@@ -447,7 +446,6 @@ struct FinishSheet: View {
 
     private func finish() {
         timer.stop()
-        Store.savePhotos(photos, workoutStart: workout.start, ctx)
         Store.finish(workout, ctx)
         HealthSync.save(workoutFrom: workout.allSets.compactMap(\.doneAt).min() ?? workout.start, to: workout.end ?? .now)
         dismiss()

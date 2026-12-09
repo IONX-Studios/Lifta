@@ -9,15 +9,46 @@ struct PhotosView: View {
     @State private var mode = Mode.timeline
     @State private var filter = "All"
     @State private var adding = false
+    @State private var linking = false
     @State private var detail: BodyLog?
+    @Environment(\.modelContext) private var ctx
 
-    private var photos: [BodyLog] { logs.filter { $0.photo != nil && (filter == "All" || $0.allTags.contains(filter)) } }
+    private var photos: [BodyLog] {
+        logs.filter { $0.photo != nil && (filter == "All" || (filter == "Review" ? $0.needsReview : $0.allTags.contains(filter))) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Picker("View", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
                 Button { adding = true } label: { Label("Add", systemImage: "plus") }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                Menu {
+                    Button { linking = true } label: { Label(AlbumSync.name.map { "Linked: \($0)" } ?? "Link an album…", systemImage: "rectangle.stack.badge.plus") }
+                    if AlbumSync.name != nil {
+                        Button { Task { await AlbumSync.sync(ctx) } } label: { Label("Check album now", systemImage: "arrow.clockwise") }
+                    }
+                } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                .accessibilityLabel("Album options")
+            }
+            let review = logs.filter { $0.needsReview && $0.photo != nil }
+            if !review.isEmpty && filter != "Review" {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(review.count) new from \(AlbumSync.name ?? "your album")").font(.subheadline.bold())
+                        Text("Muscle tags are suggestions. Check them?").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Review") { filter = "Review" }.buttonStyle(.borderedProminent)
+                    Button("Looks good") { for l in review { l.needsReview = false }; try? ctx.save() }.buttonStyle(.bordered)
+                }
+                .card()
+            }
+            if filter == "Review" {
+                HStack {
+                    Text("Reviewing new photos. Tap one to fix its tags.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Done") { for l in photos { l.needsReview = false }; try? ctx.save(); filter = "All" }.font(.subheadline.bold())
+                }
             }
             if mode != .best {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -39,6 +70,7 @@ struct PhotosView: View {
             }
         }
         .sheet(isPresented: $adding) { AddPhotosSheet() }
+        .sheet(isPresented: $linking) { AlbumPickerSheet() }
         .sheet(item: $detail) { PhotoDetailSheet(log: $0) }
     }
 
@@ -180,6 +212,7 @@ struct PhotoDetailSheet: View {
                         }
                     }
                 }
+                if let p = log.pose.flatMap(PhysiquePose.named) { Section { Label(p.name, systemImage: "figure.arms.open") } }
                 Section("Shows") {
                     ForEach(PhotoTag.all, id: \.self) { t in
                         Button {
@@ -205,7 +238,7 @@ struct PhotoDetailSheet: View {
             }
             .navigationTitle(log.date.formatted(date: .abbreviated, time: .omitted))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { try? ctx.save(); dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { log.needsReview = false; try? ctx.save(); dismiss() } } }
             .confirmationDialog("Delete this photo?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete photo", role: .destructive) { ctx.delete(log); try? ctx.save(); dismiss() }
             } message: { Text("It's removed from LiftLog for good.") }
@@ -217,20 +250,20 @@ struct PhotoDetailSheet: View {
 struct AddPhotosSheet: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
-    @State private var photos: [PendingPhoto] = []
+    @State private var photos: [BodyLog] = []
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    PhotoBatch(photos: $photos)
+                    PhotoBatch(added: $photos)
                 } footer: {
                     Text("Photos keep the date they were taken, so old ones land in the right place. If you trained that day they're linked to that workout; otherwise they're just progress photos.")
                 }
                 if !photos.isEmpty {
                     Section("Dates") {
-                        ForEach($photos) { $p in
-                            DatePicker(p.tags.joined(separator: " · "), selection: $p.date, displayedComponents: .date)
+                        ForEach(photos) { p in
+                            DatePicker(p.allTags.joined(separator: " · "), selection: Binding(get: { p.date }, set: { p.date = $0 }), displayedComponents: .date)
                         }
                     }
                 }
@@ -238,11 +271,7 @@ struct AddPhotosSheet: View {
             .navigationTitle("Add progress photos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save \(photos.count)") { Store.savePhotos(photos, workoutStart: nil, ctx); try? ctx.save(); dismiss() }
-                        .disabled(photos.isEmpty)
-                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { try? ctx.save(); dismiss() } }
             }
         }
     }

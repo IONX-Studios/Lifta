@@ -323,7 +323,7 @@ struct WorkoutSummary: View {
     let workout: Workout
     @Environment(\.modelContext) private var ctx
     @Query(sort: \BodyLog.date) private var logs: [BodyLog]
-    @State private var adding: [PendingPhoto] = []
+    @State private var adding: [BodyLog] = []
     @State private var deleting: Workout?
     @Environment(\.dismiss) private var dismiss
 
@@ -344,15 +344,7 @@ struct WorkoutSummary: View {
                         }
                     }
                 }
-                PhotoBatch(photos: $adding, muscles: workout.sortedEntries.map(\.muscle))
-                if !adding.isEmpty {
-                    Button("Save \(adding.count) photo\(adding.count == 1 ? "" : "s") to this workout") {
-                        Store.savePhotos(adding, workoutStart: workout.start, ctx)
-                        try? ctx.save()
-                        adding = []
-                    }
-                    .bold()
-                }
+                PhotoBatch(added: $adding, workoutStart: workout.start, muscles: workout.sortedEntries.map(\.muscle), showAdded: false)
             } header: { Text("Photos") }
             if !workout.pump.isEmpty {
                 Section("Pump") {

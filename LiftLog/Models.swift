@@ -199,6 +199,12 @@ enum SetKind: String, CaseIterable, Identifiable {
     var starred: Bool = false
     /// 0–1 pose/flex quality, used to pick the best-of set.
     var score: Double = 0
+    /// Physique pose id (see PhysiquePose), when known.
+    var pose: String?
+    /// Photos-library item it came from, so a linked album isn't imported twice.
+    var assetID: String?
+    /// Imported automatically; tags are suggestions until you look at it.
+    var needsReview: Bool = false
 
     var allTags: [String] { tags.isEmpty ? [tag] : tags }
 

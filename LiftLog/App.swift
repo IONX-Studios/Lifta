@@ -53,6 +53,8 @@ struct RootView: View {
     @Query(filter: #Predicate<Workout> { $0.end == nil }) private var active: [Workout]
     @Query(filter: #Predicate<Workout> { $0.end != nil }, sort: \Workout.start, order: .reverse) private var finished: [Workout]
     @State private var router = Router.shared
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.scenePhase) private var phase
 
     /// Changes whenever anything the watch shows changes.
     private var syncKey: String {
@@ -76,5 +78,8 @@ struct RootView: View {
             LiveRest.sync(active.first, timer: timer)
         }
         .sheet(isPresented: $router.checkIn) { CheckInSheet(workout: finished.first) }
+        .onChange(of: phase, initial: true) { _, p in
+            if p == .active { Task { await AlbumSync.sync(ctx) } } // pick up new photos in the linked album
+        }
     }
 }
