@@ -116,6 +116,13 @@ enum Seed {
         for e in library where !have.contains(e.0) {
             ctx.insert(Exercise(e.0, e.1, e.2, rest: e.3, compound: e.4, pattern: e.5))
         }
+        // Older versions dated a workout from when it was created, not from its first set. Repair those dates.
+        let photos = (try? ctx.fetch(FetchDescriptor<BodyLog>())) ?? []
+        for w in (try? ctx.fetch(FetchDescriptor<Workout>())) ?? [] where w.end != nil {
+            guard let first = w.allSets.compactMap(\.doneAt).min(), first.timeIntervalSince(w.start) > 3600 else { continue }
+            for p in photos where p.workoutStart == w.start { p.workoutStart = first }
+            w.start = first
+        }
         // Keep built-in exercises on the latest animation.
         let patterns = Dictionary(library.map { ($0.0, $0.5) }, uniquingKeysWith: { a, _ in a })
         for ex in (try? ctx.fetch(FetchDescriptor<Exercise>())) ?? [] where !ex.isCustom {

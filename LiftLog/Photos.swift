@@ -31,7 +31,6 @@ struct PhotoBatch: View {
     @State private var video = false
 
     var body: some View {
-        Group {
             if !photos.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -54,8 +53,8 @@ struct PhotoBatch: View {
             }
             Button { camera = true } label: { Label("Take photos", systemImage: "camera") }
             PhotosPicker(selection: $items, maxSelectionCount: 12, matching: .images) { Label("Choose photos", systemImage: "photo.on.rectangle") }
+            // Modifiers go on one row only: on a Group they'd attach to every row and the sheets would fight and close.
             Button { video = true } label: { Label("Best frames from a video", systemImage: "film") }
-        }
         .onChange(of: items) { _, new in
             guard !new.isEmpty else { return }
             Task {

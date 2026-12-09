@@ -426,7 +426,15 @@ struct FinishSheet: View {
                     }
                 }
                 Section {
-                    Button { finish() } label: { Text("Save workout").bold().frame(maxWidth: .infinity) }
+                    if workout.doneSets == 0 {
+                        Button(role: .destructive) { timer.stop(); Store.deleteWorkout(workout, ctx); dismiss() } label: {
+                            Text("Discard empty workout").bold().frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        Button { finish() } label: { Text("Save workout").bold().frame(maxWidth: .infinity) }
+                    }
+                } footer: {
+                    if workout.doneSets == 0 { Text("No sets were logged, so there's nothing to save.") }
                 }
             }
             .navigationTitle("Workout done")

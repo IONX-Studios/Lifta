@@ -273,7 +273,9 @@ struct BodyView: View {
 }
 
 struct HistoryView: View {
+    @Environment(\.modelContext) private var ctx
     @Query(sort: \Workout.start, order: .reverse) private var workouts: [Workout]
+    @State private var deleting: Workout?
     @State private var unit = TrainingAge.weeks
     @State private var month = Date.now
 
@@ -292,6 +294,7 @@ struct HistoryView: View {
                 StatTile(value: "\(finished.count)", label: "total workouts")
             }
             MonthGrid(month: $month, days: Set(finished.map { Calendar.current.startOfDay(for: $0.start) }))
+                .deleteWorkoutDialog($deleting) { Store.deleteWorkout($0, ctx) }
             SectionHeader(title: "Recent").padding(.top, 8)
             VStack(spacing: 0) {
                 ForEach(finished.prefix(20)) { w in
@@ -299,7 +302,9 @@ struct HistoryView: View {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(w.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                Text("\(w.start.formatted(date: .abbreviated, time: .omitted)) · \(w.gymName) · \(w.minutes) min · \(w.allSets.filter(\.isHard).count) sets")
+                                Text(w.allSets.contains(where: \.done)
+                                     ? "\(w.start.formatted(date: .abbreviated, time: .omitted)) · \(w.gymName) · \(w.minutes) min · \(w.allSets.filter(\.isHard).count) sets"
+                                     : "\(w.start.formatted(date: .abbreviated, time: .omitted)) · no sets logged")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -307,10 +312,24 @@ struct HistoryView: View {
                         }
                         .padding(12)
                     }
+                    .contextMenu {
+                        Button(role: .destructive) { deleting = w } label: { Label("Delete workout", systemImage: "trash") }
+                    }
                 }
             }
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+            if !finished.isEmpty { Text("Press and hold a workout to delete it.").font(.caption).foregroundStyle(.secondary) }
         }
+    }
+}
+
+extension View {
+    /// "Delete this workout?" confirmation shared by History and the workout summary.
+    func deleteWorkoutDialog(_ w: Binding<Workout?>, onDelete: @escaping (Workout) -> Void) -> some View {
+        confirmationDialog("Delete this workout?", isPresented: Binding(get: { w.wrappedValue != nil }, set: { if !$0 { w.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: w.wrappedValue) { x in
+            Button("Delete \(x.name) from \(x.start.formatted(date: .abbreviated, time: .omitted))", role: .destructive) { onDelete(x) }
+        } message: { _ in Text("Its sets are removed for good. Progress photos you took stay in Progress.") }
     }
 }
 
@@ -355,6 +374,8 @@ struct WorkoutSummary: View {
     @Environment(\.modelContext) private var ctx
     @Query(sort: \BodyLog.date) private var logs: [BodyLog]
     @State private var adding: [PendingPhoto] = []
+    @State private var deleting: Workout?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let mine = logs.filter { $0.workoutStart == workout.start && $0.photo != nil }
@@ -386,7 +407,15 @@ struct WorkoutSummary: View {
             if !workout.pump.isEmpty {
                 Section("Pump") {
                     ForEach(workout.pump.keys.sorted(), id: \.self) { m in
-                        HStack { Text(m); Spacer(); Text(String(repeating: "●", count: workout.pump[m] ?? 0)).foregroundStyle(.red) }
+                        let n = workout.pump[m] ?? 0
+                        HStack {
+                            Text(m)
+                            Spacer()
+                            Text(String(repeating: "●", count: n)).foregroundStyle(.red) + Text(String(repeating: "●", count: max(0, 5 - n))).foregroundStyle(.tertiary)
+                            Text("\(n)/5").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(m) pump \(n) out of 5")
                     }
                 }
             }
@@ -404,6 +433,12 @@ struct WorkoutSummary: View {
             }
         }
         .navigationTitle(workout.name)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(role: .destructive) { deleting = workout } label: { Image(systemName: "trash") }.accessibilityLabel("Delete workout")
+            }
+        }
+        .deleteWorkoutDialog($deleting) { w in dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { Store.deleteWorkout(w, ctx) } }
     }
 }
 

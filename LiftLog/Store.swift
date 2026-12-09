@@ -214,6 +214,13 @@ struct Point: Identifiable {
         try? ctx.save()
     }
 
+    /// Deletes a workout and its sets. Its photos stay in Progress.
+    static func deleteWorkout(_ w: Workout, _ ctx: ModelContext) {
+        for p in all(BodyLog.self, ctx) where p.workoutStart == w.start { p.workoutStart = nil }
+        ctx.delete(w)
+        try? ctx.save()
+    }
+
     static func remove(_ e: WorkoutExercise, _ ctx: ModelContext) {
         e.workout?.entries.removeAll { $0 === e }
         ctx.delete(e)
