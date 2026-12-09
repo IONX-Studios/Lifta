@@ -216,7 +216,6 @@ enum SetKind: String, CaseIterable, Identifiable {
     }
 }
 
-}
 
 /// Tape measurement in inches.
 @Model final class Measurement {
