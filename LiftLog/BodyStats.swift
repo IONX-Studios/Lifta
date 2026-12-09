@@ -169,21 +169,7 @@ struct PhysiqueCard: View {
     var body: some View {
         let b = BodySnapshot(measures: measures, logs: logs, workouts: workouts)
         if let w = b.weight {
-            let since = Date.now.addingTimeInterval(-56 * 86_400)
-            let recent = workouts.filter { $0.end != nil && $0.start > since }
-            var best: [String: Double] = [:]
-            for e in recent.flatMap(\.entries) {
-                for s in e.sets where s.isHard { best[e.exerciseName] = max(best[e.exerciseName] ?? 0, Strength.e1RM(weight: s.weight, reps: s.reps)) }
-            }
-            var sets: [String: Double] = [:]
-            for w in recent where w.start > Date.now.addingTimeInterval(-28 * 86_400) {
-                for e in w.entries { sets[e.muscle, default: 0] += Double(e.sets.filter(\.isHard).count) / 4 }
-            }
-            func latest(_ n: String) -> Double? { measures.filter { $0.name == n }.max { $0.date < $1.date }?.value }
-            let ratio = latest("Shoulders").flatMap { s in latest("Waist").map { s / $0 } }
-            let notes = Physique.review(best: best, bodyweight: w, years: b.years, sex: b.sex, shoulderToWaist: ratio,
-                                        sets: sets, targetSets: (Goal(rawValue: goalRaw) ?? .hypertrophy).weeklySets)
-                .sorted { $0.level.rawValue < $1.level.rawValue }
+            let notes = review(b, bodyweight: w)
             let behind = notes.filter { $0.level == .behind }.map(\.muscle)
             VStack(alignment: .leading, spacing: 10) {
                 Text("Physique feedback").font(.headline)
@@ -205,6 +191,24 @@ struct PhysiqueCard: View {
             }
             .card()
         }
+    }
+
+    private func review(_ b: BodySnapshot, bodyweight w: Double) -> [Physique.Note] {
+        let since = Date.now.addingTimeInterval(-56 * 86_400)
+        let recent = workouts.filter { $0.end != nil && $0.start > since }
+        var best: [String: Double] = [:]
+        for e in recent.flatMap(\.entries) {
+            for s in e.sets where s.isHard { best[e.exerciseName] = max(best[e.exerciseName] ?? 0, Strength.e1RM(weight: s.weight, reps: s.reps)) }
+        }
+        var sets: [String: Double] = [:]
+        for w in recent where w.start > Date.now.addingTimeInterval(-28 * 86_400) {
+            for e in w.entries { sets[e.muscle, default: 0] += Double(e.sets.filter(\.isHard).count) / 4 }
+        }
+        func latest(_ n: String) -> Double? { measures.filter { $0.name == n }.max { $0.date < $1.date }?.value }
+        let ratio = latest("Shoulders").flatMap { s in latest("Waist").map { s / $0 } }
+        return Physique.review(best: best, bodyweight: w, years: b.years, sex: b.sex, shoulderToWaist: ratio,
+                               sets: sets, targetSets: (Goal(rawValue: goalRaw) ?? .hypertrophy).weeklySets)
+            .sorted { $0.level.rawValue < $1.level.rawValue }
     }
 
     private func addSets(_ muscles: [String]) {
@@ -240,7 +244,7 @@ struct BodyStatsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("You") {
+                Section {
                     HStack { Text("Age"); Spacer(); TextField("—", value: $age, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 80) }
                     Picker("Sex", selection: $sexRaw) { Text("Male").tag(Sex.male.rawValue); Text("Female").tag(Sex.female.rawValue) }
                     HStack {
@@ -258,7 +262,7 @@ struct BodyStatsSheet: View {
                             .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
                         Text("years").foregroundStyle(.secondary)
                     }
-                } footer: {
+                } header: { Text("You") } footer: {
                     let h = BodyMath.inches(height).map { "Height reads as \(fmtWeight(($0 * 10).rounded() / 10)) in. " } ?? "Height like 5'10\" or 178 cm. "
                     Text(h + "Leave Lifting for empty to count from your first LiftLog workout.")
                 }
