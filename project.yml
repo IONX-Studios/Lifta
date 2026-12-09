@@ -29,6 +29,10 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources: [LiftLogTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios.tests
     dependencies:
       - target: LiftLog
 schemes:
