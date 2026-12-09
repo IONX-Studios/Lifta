@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import SwiftUI
 #if canImport(FoundationModels)
 import FoundationModels
