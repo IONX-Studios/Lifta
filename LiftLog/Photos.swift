@@ -152,53 +152,64 @@ struct VideoFramesSheet: View {
 }
 
 enum VideoFrames {
+    /// One suggested frame per body part, each from a different moment. Falls back to evenly spaced frames
+    /// so you can tag them yourself when no pose fits (e.g. a waist-up mirror video).
     static func best(_ url: URL) async -> [PendingPhoto] {
         let asset = AVURLAsset(url: url)
         guard let dur = try? await asset.load(.duration), dur.seconds > 0 else { return [] }
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: 1600, height: 1600)
+        let tol = CMTime(seconds: 0.25, preferredTimescale: 600)
+        gen.requestedTimeToleranceBefore = tol
+        gen.requestedTimeToleranceAfter = tol
         let n = min(48, max(8, Int(dur.seconds * 2)))
-        var best: [String: (score: Double, img: CGImage)] = [:]
+        var frames: [(img: CGImage, scores: [String: Double])] = []
         for i in 0..<n {
-            let t = CMTime(seconds: dur.seconds * Double(i) / Double(n), preferredTimescale: 600)
-            guard let img = try? await gen.image(at: t).image else { continue }
-            for (tag, score) in scores(img) where score > (best[tag]?.score ?? 0.25) { best[tag] = (score, img) }
+            let t = CMTime(seconds: dur.seconds * (Double(i) + 0.5) / Double(n), preferredTimescale: 600)
+            do {
+                let img = try await gen.image(at: t).image
+                frames.append((img, scores(img)))
+            } catch { print("VideoFrames: frame \(i) failed: \(error)") }
         }
-        return PhotoTag.all.compactMap { t in
-            best[t].flatMap { UIImage(cgImage: $0.img).jpegData(compressionQuality: 0.7) }.map { PendingPhoto(data: $0, tag: t) }
+        guard !frames.isEmpty else { return [] }
+        // Greedy: each tag takes its best frame that isn't already used and isn't next to a used one.
+        var used: [Int] = []
+        var out: [PendingPhoto] = []
+        for tag in PhotoTag.all {
+            let ranked = frames.indices.filter { i in !used.contains { abs($0 - i) <= 1 } }
+                .map { ($0, frames[$0].scores[tag] ?? 0) }.filter { $0.1 >= 0.3 }.max { $0.1 < $1.1 }
+            guard let (i, _) = ranked, let d = UIImage(cgImage: frames[i].img).jpegData(compressionQuality: 0.7) else { continue }
+            used.append(i)
+            out.append(PendingPhoto(data: d, tag: tag))
         }
+        if out.isEmpty {
+            for k in 0..<min(4, frames.count) {
+                let i = frames.count * (2 * k + 1) / (2 * min(4, frames.count))
+                if let d = UIImage(cgImage: frames[i].img).jpegData(compressionQuality: 0.7) { out.append(PendingPhoto(data: d, tag: "Front")) }
+            }
+        }
+        return out
     }
 
-    /// 0–1 score per photo tag from body-pose landmarks.
+    /// 0–1 score per photo tag from body-pose landmarks. Works for full-body and waist-up shots.
     static func scores(_ img: CGImage) -> [String: Double] {
         let req = VNDetectHumanBodyPoseRequest()
-        do { try VNImageRequestHandler(cgImage: img).perform([req]) } catch { print("VideoFrames: pose failed: \(error)"); return [:] }
-        guard let obs = req.results?.first, let pts = try? obs.recognizedPoints(.all) else { return [:] }
-        func c(_ j: VNHumanBodyPoseObservation.JointName) -> Double { Double(pts[j]?.confidence ?? 0) }
-        func p(_ j: VNHumanBodyPoseObservation.JointName) -> CGPoint? { pts[j].flatMap { $0.confidence > 0.3 ? $0.location : nil } }
-        let shoulders = min(c(.leftShoulder), c(.rightShoulder))
-        let hips = min(c(.leftHip), c(.rightHip))
-        let face = max(c(.nose), c(.leftEye), c(.rightEye))
-        let legs = min(c(.leftKnee), c(.rightKnee), c(.leftAnkle), c(.rightAnkle))
-        var width = 0.0, torso = 0.0
-        if let a = p(.leftShoulder), let b = p(.rightShoulder) { width = abs(a.x - b.x) }
-        if let a = p(.neck), let b = p(.root) { torso = abs(a.y - b.y) }
-        let wide = torso > 0 ? min(width / torso, 0.8) / 0.8 : 0 // both shoulders spread = facing toward/away
-        let body = shoulders * hips
-        var s: [String: Double] = [
-            "Front": body * face * wide * legs,
-            "Back": body * (1 - face) * wide * legs,
-            "Side": torso > 0 ? body * (1 - wide) * legs : 0,
-            "Legs": legs * hips,
-            "Chest": shoulders * face * wide * (1 - legs * 0.6),
-            "Shoulders": shoulders * wide * (1 - legs * 0.6),
-        ]
-        if let lw = p(.leftWrist), let rw = p(.rightWrist), let ls = p(.leftShoulder), let rs = p(.rightShoulder) {
-            let flexing = lw.y > ls.y && rw.y > rs.y // Vision's y points up: wrists above shoulders
-            s["Arms"] = shoulders * min(c(.leftElbow), c(.rightElbow)) * (flexing ? 1 : 0.3)
+        do { try VNImageRequestHandler(cgImage: img, options: [:]).perform([req]) } catch { print("VideoFrames: pose failed: \(error)"); return [:] }
+        guard let obs = req.results?.max(by: { $0.confidence < $1.confidence }), let pts = try? obs.recognizedPoints(.all) else { return [:] }
+        let names: [(VNHumanBodyPoseObservation.JointName, String)] = [
+            (.nose, "head_joint"), (.leftEye, "left_eye_joint"), (.rightEye, "right_eye_joint"), (.neck, "neck_1_joint"),
+            (.leftShoulder, "left_shoulder_1_joint"), (.rightShoulder, "right_shoulder_1_joint"),
+            (.leftElbow, "left_forearm_joint"), (.rightElbow, "right_forearm_joint"),
+            (.leftWrist, "left_hand_joint"), (.rightWrist, "right_hand_joint"),
+            (.leftHip, "left_upLeg_joint"), (.rightHip, "right_upLeg_joint"),
+            (.leftKnee, "left_leg_joint"), (.rightKnee, "right_leg_joint"),
+            (.leftAnkle, "left_foot_joint"), (.rightAnkle, "right_foot_joint")]
+        var joints: [String: PoseScore.Joint] = [:]
+        for (j, key) in names {
+            if let p = pts[j], p.confidence > 0.25 { joints[key] = (Double(p.location.x), Double(p.location.y), Double(p.confidence)) }
         }
-        return s
+        return PoseScore.scores(joints)
     }
 }
 

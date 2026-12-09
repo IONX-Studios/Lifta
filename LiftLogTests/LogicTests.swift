@@ -174,3 +174,29 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(Store.all(BodyLog.self, b).count, 1)
     }
 }
+
+final class PoseScoreTests: XCTestCase {
+    // Waist-up mirror video, facing the camera: no legs in frame.
+    func testWaistUpFrontGivesChest() {
+        let j: [String: PoseScore.Joint] = [
+            "head_joint": (0.5, 0.80, 0.9), "left_eye_joint": (0.48, 0.82, 0.9), "neck_1_joint": (0.5, 0.68, 0.9),
+            "left_shoulder_1_joint": (0.30, 0.66, 0.9), "right_shoulder_1_joint": (0.70, 0.66, 0.9),
+            "left_forearm_joint": (0.25, 0.45, 0.8), "right_forearm_joint": (0.75, 0.45, 0.8),
+            "left_upLeg_joint": (0.40, 0.25, 0.5), "right_upLeg_joint": (0.60, 0.25, 0.5)]
+        let s = PoseScore.scores(j)
+        XCTAssertGreaterThan(s["Chest"] ?? 0, 0.3)
+        XCTAssertNil(s["Front"])
+        XCTAssertNil(s["Side"])
+    }
+
+    // Side-on triceps pose: one shoulder hidden.
+    func testSideOnGivesSideAndArms() {
+        let j: [String: PoseScore.Joint] = [
+            "head_joint": (0.45, 0.82, 0.9), "neck_1_joint": (0.5, 0.70, 0.8),
+            "right_shoulder_1_joint": (0.55, 0.68, 0.9), "right_forearm_joint": (0.58, 0.45, 0.9), "right_hand_joint": (0.52, 0.28, 0.8)]
+        let s = PoseScore.scores(j)
+        XCTAssertGreaterThan(s["Side"] ?? 0, 0.3)
+        XCTAssertGreaterThan(s["Arms"] ?? 0, 0.3)
+        XCTAssertNil(s["Chest"])
+    }
+}

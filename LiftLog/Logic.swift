@@ -244,3 +244,45 @@ func activeMinutes(_ doneTimes: [Date], start: Date, end: Date?) -> Int {
     if let a = doneTimes.min(), let b = doneTimes.max() { return max(1, Int(b.timeIntervalSince(a) / 60) + 1) }
     return max(0, Int((end ?? .now).timeIntervalSince(start) / 60))
 }
+
+/// Classifies a body pose into photo tags. Input: Vision joint name → (x, y, confidence), y pointing up, only visible joints.
+enum PoseScore {
+    typealias Joint = (x: Double, y: Double, c: Double)
+
+    static func scores(_ j: [String: Joint]) -> [String: Double] {
+        let ls = j["left_shoulder_1_joint"], rs = j["right_shoulder_1_joint"]
+        guard ls != nil || rs != nil else { return [:] }
+        func avg(_ names: [String]) -> Double {
+            let cs = names.compactMap { j[$0]?.c }
+            return cs.isEmpty ? 0 : cs.reduce(0, +) / Double(names.count)
+        }
+        let face = max(j["head_joint"]?.c ?? 0, j["left_eye_joint"]?.c ?? 0, j["right_eye_joint"]?.c ?? 0)
+        let hips = j["left_upLeg_joint"] != nil || j["right_upLeg_joint"] != nil
+        let legs = (j["left_leg_joint"] != nil || j["right_leg_joint"] != nil) && (j["left_foot_joint"] != nil || j["right_foot_joint"] != nil)
+        // Facing the camera (or away): both shoulders spread wide compared with the shoulder-to-nose distance.
+        var spread = 0.0
+        if let a = ls, let b = rs {
+            let nose = j["head_joint"] ?? j["neck_1_joint"]
+            let midY = (a.y + b.y) / 2
+            let scale = nose.map { max(abs($0.y - midY), 0.02) } ?? 0.08
+            spread = abs(a.x - b.x) / scale
+        }
+        let squareOn = spread >= 1.6
+        let sideOn = ls == nil || rs == nil || spread < 1.1
+        let upper = avg(["left_shoulder_1_joint", "right_shoulder_1_joint", "left_forearm_joint", "right_forearm_joint"])
+        let arm = max(avg(["left_shoulder_1_joint", "left_forearm_joint", "left_hand_joint"]),
+                      avg(["right_shoulder_1_joint", "right_forearm_joint", "right_hand_joint"]))
+        var s: [String: Double] = [:]
+        if squareOn && face > 0.3 {
+            s["Chest"] = upper
+            s["Shoulders"] = upper * min(spread / 3, 1)
+            if hips && legs { s["Front"] = upper }
+        }
+        if squareOn && face <= 0.3 { s["Back"] = upper }
+        if sideOn { s["Side"] = arm; s["Arms"] = arm * 0.9 }
+        if let lw = j["left_hand_joint"], let a = ls, lw.y > a.y { s["Arms"] = max(s["Arms"] ?? 0, arm) }
+        if let rw = j["right_hand_joint"], let b = rs, rw.y > b.y { s["Arms"] = max(s["Arms"] ?? 0, arm) }
+        if legs { s["Legs"] = avg(["left_upLeg_joint", "right_upLeg_joint", "left_leg_joint", "right_leg_joint", "left_foot_joint", "right_foot_joint"]) }
+        return s
+    }
+}
