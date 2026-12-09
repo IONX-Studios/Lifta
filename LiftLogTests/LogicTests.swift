@@ -94,3 +94,48 @@ final class SyncTests: XCTestCase {
         XCTAssertNil(SyncCoding.decode(WatchSnapshot.self, from: SyncCoding.encode(nil as WatchSnapshot?, key: "k"), key: "k"))
     }
 }
+
+final class V4Tests: XCTestCase {
+    func testSpreadAvoidsBackToBack() {
+        let m = ["Chest", "Chest", "Shoulders", "Triceps"]
+        let o = Order.spread(m).map { m[$0] }
+        XCTAssertEqual(o, ["Chest", "Shoulders", "Chest", "Triceps"])
+        XCTAssertEqual(Order.spread(["Back", "Back"]), [0, 1])
+    }
+
+    func testCoach() {
+        XCTAssertEqual(Coach.advice(weight: 40, reps: 12, rir: 4, range: 10...15, targetRIR: 1, increment: 5), .addReps(15))
+        XCTAssertEqual(Coach.advice(weight: 40, reps: 15, rir: 4, range: 10...15, targetRIR: 1, increment: 5), .addWeight(45))
+        XCTAssertEqual(Coach.advice(weight: 100, reps: 5, rir: 0, range: 6...10, targetRIR: 1, increment: 5), .dropWeight(95))
+        XCTAssertNil(Coach.advice(weight: 100, reps: 8, rir: 1, range: 6...10, targetRIR: 1, increment: 5))
+    }
+
+    func testWarmup() {
+        let w = Warmup.sets(work: 225, equipment: "Barbell")
+        XCTAssertEqual(w.map(\.weight), [45, 90, 135, 180])
+        XCTAssertTrue(Warmup.sets(work: 50, equipment: "Barbell").isEmpty)
+        XCTAssertEqual(Warmup.sets(work: 60, equipment: "Dumbbells").map(\.weight), [30, 45])
+    }
+
+    func testPlates() {
+        XCTAssertEqual(Plates.perSide(225), [45, 45])
+        XCTAssertEqual(Plates.perSide(185), [45, 25])
+        XCTAssertEqual(Plates.perSide(50), [2.5])
+        XCTAssertNil(Plates.perSide(46))
+        XCTAssertEqual(Plates.perSide(45), [])
+    }
+
+    func testMeso() {
+        let s = Date(timeIntervalSince1970: 0)
+        XCTAssertEqual(Meso.week(start: s, now: s.addingTimeInterval(9 * 86_400), length: 5), 1)
+        XCTAssertTrue(Meso.isDeload(start: s, now: s.addingTimeInterval(30 * 86_400), length: 5))
+        XCTAssertFalse(Meso.isDeload(start: s, now: s.addingTimeInterval(36 * 86_400), length: 5))
+        XCTAssertEqual(Meso.deloadSets(3), 2)
+    }
+
+    func testActiveMinutesIgnoresEarlyStart() {
+        let start = Date(timeIntervalSince1970: 0)
+        let sets = [start.addingTimeInterval(60_000), start.addingTimeInterval(63_600)]
+        XCTAssertEqual(activeMinutes(sets, start: start, end: nil), 61)
+    }
+}

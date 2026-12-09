@@ -132,6 +132,9 @@ private struct Thirds: Shape {
 struct CameraView: View {
     @State var tag: String
     var onSave: (Data, String) -> Void
+    /// Stay open after each shot so you can take several.
+    var multiple = false
+    @State private var shots = 0
     @Environment(\.dismiss) private var dismiss
     @StateObject private var cam = CameraModel()
     @Query(sort: \BodyLog.date, order: .reverse) private var logs: [BodyLog]
@@ -168,7 +171,8 @@ struct CameraView: View {
                 }
                 VStack {
                     HStack(spacing: 8) {
-                        pill(systemImage: "xmark", label: "Close") { dismiss() }
+                        pill(systemImage: shots > 0 ? "checkmark" : "xmark", text: shots > 0 ? "Done · \(shots)" : nil, on: shots > 0,
+                             label: shots > 0 ? "Done, \(shots) photos" : "Close") { dismiss() }
                         Spacer()
                         pill(systemImage: cam.flash == .off ? "bolt.slash.fill" : "bolt.fill",
                              text: cam.flash == .auto ? "Auto" : cam.flash == .on ? "On" : "Off", on: cam.flash != .off, label: "Flash") {
@@ -246,7 +250,7 @@ struct CameraView: View {
             Task {
                 guard let d = try? await new?.loadTransferable(type: Data.self) else { return }
                 onSave(UIImage(data: d)?.jpegData(compressionQuality: 0.7) ?? d, tag)
-                dismiss()
+                if multiple { shots += 1 } else { dismiss() }
             }
         }
     }
@@ -255,7 +259,7 @@ struct CameraView: View {
         let t = tag
         cam.onPhoto = { data in
             onSave(data, t)
-            dismiss()
+            if multiple { shots += 1 } else { dismiss() }
         }
         Task { @MainActor in
             if timer > 0 {

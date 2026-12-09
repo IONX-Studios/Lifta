@@ -13,6 +13,8 @@ targets:
     type: application
     platform: iOS
     sources: [LiftLog, Shared]
+    dependencies:
+      - target: LiftLogWidget
     info:
       path: LiftLog/Info.plist
       properties:
@@ -21,9 +23,29 @@ targets:
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Take progress photos.
+        NSPhotoLibraryUsageDescription: Add progress photos and videos.
+        NSLocationWhenInUseUsageDescription: Spot which gym you're at and when you get home.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Switch to your gym when you arrive and ask about your pump when you get home, even with LiftLog closed.
+        NSHealthUpdateUsageDescription: Save your workouts and weigh-ins to Apple Health.
+        NSHealthShareUsageDescription: Read your body weight from Apple Health.
+        NSSupportsLiveActivities: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios
+        TARGETED_DEVICE_FAMILY: "1"
+  LiftLogWidget:
+    type: app-extension
+    platform: iOS
+    sources: [LiftLogWidget, Shared/RestActivity.swift]
+    info:
+      path: LiftLogWidget/Info.plist
+      properties:
+        CFBundleDisplayName: LiftLog
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios.widget
         TARGETED_DEVICE_FAMILY: "1"
   LiftLogTests:
     type: bundle.unit-test

@@ -163,3 +163,84 @@ func fmtTime(_ s: Int) -> String {
 func fmtWeight(_ w: Double) -> String {
     w.rounded() == w ? String(Int(w)) : String(format: "%.1f", w)
 }
+
+/// Keeps the same muscle from being trained twice in a row, otherwise keeps the original order.
+enum Order {
+    static func spread(_ muscles: [String]) -> [Int] {
+        var left = Array(muscles.indices), out: [Int] = []
+        while !left.isEmpty {
+            let prev = out.last.map { muscles[$0] }
+            let pick = left.firstIndex { muscles[$0] != prev } ?? 0
+            out.append(left.remove(at: pick))
+        }
+        return out
+    }
+}
+
+/// What to change after a set that was easier or harder than the target.
+enum Coach {
+    enum Advice: Equatable { case addWeight(Double), addReps(Int), dropWeight(Double) }
+
+    static func advice(weight: Double, reps: Int, rir: Int, range: ClosedRange<Int>, targetRIR: Int, increment: Double) -> Advice? {
+        guard weight > 0 else { return nil }
+        if rir >= targetRIR + 2 && reps >= range.upperBound { return .addWeight(weight + increment) }
+        if rir >= targetRIR + 2 { return .addReps(min(reps + rir - targetRIR, range.upperBound + 2)) }
+        if rir == 0 && reps < range.lowerBound { return .dropWeight(max(0, weight - increment)) }
+        return nil
+    }
+
+    static func text(_ a: Advice) -> String {
+        switch a {
+        case .addWeight(let w): return "That was easy for you. Try \(fmtWeight(w)) lbs next set."
+        case .addReps(let r): return "You had reps left. Aim for \(r) reps next set."
+        case .dropWeight(let w): return "Below your rep range. Drop to \(fmtWeight(w)) lbs next set."
+        }
+    }
+}
+
+enum Warmup {
+    /// Ramp-up sets before the first working set of a muscle.
+    static func sets(work: Double, equipment: String) -> [(weight: Double, reps: Int)] {
+        let barbell = ["Barbell", "Squat rack", "Smith machine", "EZ bar"].contains(equipment)
+        let steps: [(Double, Int)] = barbell ? [(0.4, 10), (0.6, 5), (0.8, 2)] : [(0.5, 8), (0.75, 3)]
+        let floor: Double = barbell ? 45 : 5
+        guard work >= floor * 1.5 else { return [] }
+        var out: [(weight: Double, reps: Int)] = barbell ? [(45, 10)] : []
+        for (p, r) in steps {
+            let w = max(floor, Calibration.roundTo5(work * p))
+            if w < work, w > (out.last?.weight ?? 0) { out.append((w, r)) }
+        }
+        return out
+    }
+}
+
+enum Plates {
+    static let sizes: [Double] = [45, 35, 25, 10, 5, 2.5]
+    /// Plates for one side of the bar, heaviest first. nil when the weight can't be made exactly.
+    static func perSide(_ total: Double, bar: Double = 45) -> [Double]? {
+        var left = (total - bar) / 2
+        guard left >= 0 else { return nil }
+        var out: [Double] = []
+        for p in sizes { while left >= p - 0.001 { out.append(p); left -= p } }
+        return left < 0.01 ? out : nil
+    }
+    static let equipment: Set<String> = ["Barbell", "Squat rack", "Smith machine"]
+}
+
+/// Training blocks: several normal weeks, then a lighter deload week.
+enum Meso {
+    static func week(start: Date, now: Date = .now, length: Int) -> Int {
+        guard length > 1 else { return 0 }
+        let w = Int(now.timeIntervalSince(start) / (7 * 86_400))
+        return ((w % length) + length) % length
+    }
+    static func isDeload(start: Date, now: Date = .now, length: Int) -> Bool { length > 1 && week(start: start, now: now, length: length) == length - 1 }
+    static func deloadSets(_ n: Int) -> Int { max(1, (n + 1) / 2) }
+    static func deloadWeight(_ w: Double) -> Double { Calibration.roundTo5(w * 0.85) }
+}
+
+/// Active time: first logged set to last, so starting the workout early doesn't count.
+func activeMinutes(_ doneTimes: [Date], start: Date, end: Date?) -> Int {
+    if let a = doneTimes.min(), let b = doneTimes.max() { return max(1, Int(b.timeIntervalSince(a) / 60) + 1) }
+    return max(0, Int((end ?? .now).timeIntervalSince(start) / 60))
+}

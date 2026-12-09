@@ -1,3 +1,4 @@
+import CoreLocation
 import PhotosUI
 import SwiftData
 import SwiftUI
@@ -39,6 +40,10 @@ struct GymSheet: View {
     @AppStorage(Prefs.gym) private var gymName = ""
     @State private var naming = false
     @State private var newName = ""
+    @State private var locationNote: String?
+    @State private var machineName = ""
+    @State private var machineKind = "Cables"
+    @State private var addingMachine = false
 
     var body: some View {
         NavigationStack {
@@ -72,6 +77,22 @@ struct GymSheet: View {
                             .textCase(nil)
                         }
                     }
+                    machinesSection(g)
+                    Section {
+                        Button {
+                            Places.shared.here { loc in
+                                guard let loc else { locationNote = "Couldn't get your location. Check Settings › LiftLog › Location."; return }
+                                g.latitude = loc.coordinate.latitude
+                                g.longitude = loc.coordinate.longitude
+                                try? ctx.save()
+                                Places.shared.refresh()
+                                locationNote = "Saved. LiftLog switches to \(g.name) when you arrive."
+                            }
+                        } label: { Label(g.latitude == nil ? "I'm at \(g.name) now: save its location" : "Update location to here", systemImage: "location") }
+                    } header: { Text("Location") } footer: {
+                        Text(locationNote ?? (g.latitude == nil ? "Save it once and LiftLog spots this gym by GPS. Needs location set to Always."
+                                                               : "Saved. LiftLog switches to \(g.name) when you arrive."))
+                    }
                     if !g.isBase { calibration(g) }
                 }
             }
@@ -87,6 +108,47 @@ struct GymSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
+        }
+    }
+
+    @ViewBuilder private func machinesSection(_ g: Gym) -> some View {
+        Section {
+            ForEach(g.machines.keys.sorted(), id: \.self) { name in
+                HStack {
+                    Image(systemName: Equipment.icon(g.machines[name] ?? "")).foregroundStyle(.red).frame(width: 28)
+                    VStack(alignment: .leading) {
+                        Text(name)
+                        Text("Counts as \(g.machines[name] ?? "")").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .onDelete { idx in let keys = g.machines.keys.sorted(); for i in idx { g.machines[keys[i]] = nil } }
+            Button { machineName = ""; addingMachine = true } label: { Label("Add machine", systemImage: "plus") }
+        } header: { Text("Your machines") } footer: {
+            Text("Add machines by name, like a dual pulley cable. Exercises for the type it counts as unlock here, and new exercises can use it.")
+        }
+        .sheet(isPresented: $addingMachine) {
+            NavigationStack {
+                Form {
+                    TextField("Name, e.g. Dual pulley cable", text: $machineName)
+                    Picker("Counts as", selection: $machineKind) { ForEach(Equipment.all, id: \.self) { Text($0) } }
+                }
+                .navigationTitle("New machine")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { addingMachine = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Add") {
+                            let n = machineName.trimmingCharacters(in: .whitespaces)
+                            g.machines[n] = machineKind
+                            if !g.equipment.contains(machineKind) { g.equipment.append(machineKind) }
+                            addingMachine = false
+                        }
+                        .disabled(machineName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+            .presentationDetents([.medium])
         }
     }
 
@@ -168,21 +230,51 @@ struct GoalSheet: View {
     }
 }
 
-/// Weigh-in and progress photo. Available any time from Home.
+/// Weigh-in, progress photos and measurements. After a workout it also asks how the pump was.
 struct CheckInSheet: View {
+    var workout: Workout? = nil
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \BodyLog.date, order: .reverse) private var logs: [BodyLog]
     @State private var weight: Double?
-    @State private var item: PhotosPickerItem?
-    @State private var photo: Data?
-    @State private var tag = "Front"
-    @State private var camera = false
+    @State private var photos: [PendingPhoto] = []
     @State private var measures: [String: Double] = [:]
+    @State private var pump: [String: Int] = [:]
+
+    private var muscles: [String] {
+        var seen: [String] = []
+        for e in workout?.sortedEntries ?? [] where !seen.contains(e.muscle) && e.sets.contains(where: \.done) { seen.append(e.muscle) }
+        return seen
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                if let w = workout, !muscles.isEmpty {
+                    Section {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
+                            ForEach(muscles, id: \.self) { m in
+                                VStack(spacing: 6) {
+                                    MusclePic(muscle: m)
+                                    Text(m).font(.caption.weight(.semibold))
+                                    HStack(spacing: 4) {
+                                        ForEach(1...5, id: \.self) { n in
+                                            Button { pump[m] = n } label: {
+                                                Circle().fill(n <= pump[m, default: 0] ? Color.red : Color(.tertiarySystemFill)).frame(width: 14, height: 14)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityLabel("\(m) pump \(n) of 5")
+                                        }
+                                    }
+                                }
+                                .padding(8)
+                                .frame(maxWidth: .infinity)
+                                .background(Color(.tertiarySystemFill).opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } header: { Text("Pump · \(w.name)") } footer: { Text("1 = barely felt it, 5 = skin-tight.") }
+                }
                 Section("Weight") {
                     HStack {
                         TextField("lbs", value: $weight, format: .number).keyboardType(.decimalPad).font(.title2.bold())
@@ -193,13 +285,8 @@ struct CheckInSheet: View {
                     }
                 }
                 Section {
-                    if let photo, let img = UIImage(data: photo) {
-                        Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 240).frame(maxWidth: .infinity)
-                    }
-                    Picker("Body part", selection: $tag) { ForEach(PhotoTag.all, id: \.self) { Text($0) } }
-                    Button { camera = true } label: { Label("Open camera", systemImage: "camera") }
-                    PhotosPicker(selection: $item, matching: .images) { Label("Upload from library", systemImage: "photo") }
-                } header: { Text("Progress photo") } footer: {
+                    PhotoBatch(photos: $photos, defaultTag: muscles.first.flatMap { m in PhotoTag.all.first { $0 == m } } ?? "Front")
+                } header: { Text("Progress photos") } footer: {
                     Text("Same spot, same light, same time of day makes the comparison fair.")
                 }
                 Section {
@@ -215,27 +302,33 @@ struct CheckInSheet: View {
                 } header: { Text("Measurements (optional)") }
             }
             .keyboardDone()
-            .navigationTitle("Check-in")
+            .navigationTitle(workout == nil ? "Check-in" : "Post-workout check-in")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Later") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        ctx.insert(BodyLog(weight: weight, photo: photo, tag: tag))
-                        for (n, v) in measures { ctx.insert(Measurement(name: n, value: v)) }
-                        try? ctx.save()
-                        dismiss()
-                    }
-                    .disabled(weight == nil && photo == nil && measures.isEmpty)
+                    Button("Save") { save() }
+                        .disabled(weight == nil && photos.isEmpty && measures.isEmpty && pump.isEmpty)
                 }
             }
-            .onAppear { weight = logs.first(where: { $0.weight != nil })?.weight }
-            .onChange(of: item) { _, new in
-                Task { if let d = try? await new?.loadTransferable(type: Data.self) { photo = UIImage(data: d)?.jpegData(compressionQuality: 0.7) } }
-            }
-            .fullScreenCover(isPresented: $camera) {
-                CameraView(tag: tag) { data, t in photo = data; tag = t }
+            .onAppear {
+                weight = logs.first(where: { $0.weight != nil })?.weight
+                pump = workout?.pump ?? [:]
             }
         }
+    }
+
+    private func save() {
+        let lastWeight = logs.first(where: { $0.weight != nil })?.weight
+        if let weight, weight != lastWeight || !Calendar.current.isDateInToday(logs.first(where: { $0.weight != nil })?.date ?? .distantPast) {
+            ctx.insert(BodyLog(weight: weight, photo: nil))
+            HealthSync.save(weight: weight)
+        }
+        Store.savePhotos(photos, workoutStart: workout?.start, ctx)
+        for (n, v) in measures { ctx.insert(Measurement(name: n, value: v)) }
+        if let workout, !pump.isEmpty { workout.pump = pump }
+        try? ctx.save()
+        dismiss()
     }
 }
 
@@ -302,16 +395,18 @@ struct FinishSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(RestTimer.self) private var timer
     @State private var checkIn = false
+    @State private var photos: [PendingPhoto] = []
 
     var body: some View {
         let rests = workout.allSets.compactMap(\.restTaken)
         let longest = workout.entries.flatMap { e in e.sets.compactMap { s in s.restTaken.map { ($0, e.exerciseName) } } }.max { $0.0 < $1.0 }
+        let m = workout.minutes
         NavigationStack {
             List {
                 Section {
                     HStack(spacing: 8) {
                         StatTile(value: "\(workout.doneSets)", label: "sets logged")
-                        StatTile(value: "\(Int(Date.now.timeIntervalSince(workout.start) / 60))", label: "minutes")
+                        StatTile(value: m < 60 ? "\(m)" : String(format: "%d:%02d", m / 60, m % 60), label: m < 60 ? "minutes" : "hr:min")
                         StatTile(value: rests.isEmpty ? "—" : fmtTime(rests.reduce(0, +) / rests.count), label: "avg rest")
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
@@ -319,12 +414,15 @@ struct FinishSheet: View {
                 if let l = longest {
                     Section { HStack { Text("Longest rest"); Spacer(); Text("\(fmtTime(l.0)) on \(l.1)").foregroundStyle(.orange) } }
                 }
+                Section {
+                    PhotoBatch(photos: $photos, defaultTag: workout.sortedEntries.first.flatMap { e in PhotoTag.all.first { $0 == e.muscle } } ?? "Front")
+                } header: { Text("Photos · add now or later") } footer: {
+                    Text("You can also add photos to this workout later from Progress › History.")
+                }
                 Section("Post-workout") {
-                    Button { checkIn = true } label: {
-                        Label("Weigh in & progress photo", systemImage: "scalemass")
-                    }
+                    Button { checkIn = true } label: { Label("Check in now: pump, weight, photos", systemImage: "scalemass") }
                     Button { remindLater(); finish() } label: {
-                        Label("Remind me in an hour (at home)", systemImage: "house")
+                        Label(Places.homeSet ? "Remind me when I get home" : "Remind me in an hour", systemImage: "house")
                     }
                 }
                 Section {
@@ -333,21 +431,22 @@ struct FinishSheet: View {
             }
             .navigationTitle("Workout done")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Keep going") { dismiss() } } }
-            .sheet(isPresented: $checkIn) { CheckInSheet() }
+            .sheet(isPresented: $checkIn) { CheckInSheet(workout: workout) }
+            .onAppear { timer.stop() } // rest doesn't count once you're finishing
         }
     }
 
     private func finish() {
         timer.stop()
+        Store.savePhotos(photos, workoutStart: workout.start, ctx)
         Store.finish(workout, ctx)
+        HealthSync.save(workoutFrom: workout.allSets.compactMap(\.doneAt).min() ?? workout.start, to: workout.end ?? .now)
         dismiss()
     }
 
+    /// With a home location set, the geofence asks when you arrive; otherwise a one-hour reminder.
     private func remindLater() {
-        let c = UNMutableNotificationContent()
-        c.title = "Post-workout check-in"
-        c.body = "Log your weight and a progress photo."
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "checkin", content: c,
-                                                                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)))
+        guard !Places.homeSet || Places.shared.status != .authorizedAlways else { return }
+        Places.notify("checkin", "Post-workout check-in", "How was the pump? Log your weight and photos.", checkIn: true, after: 3600)
     }
 }

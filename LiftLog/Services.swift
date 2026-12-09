@@ -1,0 +1,264 @@
+import ActivityKit
+import AppIntents
+import CoreLocation
+import HealthKit
+import Observation
+import SwiftData
+import SwiftUI
+import UserNotifications
+
+/// Shared by the app, Siri and background location events (which can launch the app without UI).
+@MainActor enum AppState {
+    static let container: ModelContainer = {
+        do {
+            return try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self,
+                                      WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self)
+        } catch {
+            fatalError("Could not open the LiftLog database: \(error)")
+        }
+    }()
+    static let timer = RestTimer()
+
+    static var active: Workout? {
+        var d = FetchDescriptor<Workout>(predicate: #Predicate { $0.end == nil }, sortBy: [SortDescriptor(\.start, order: .reverse)])
+        d.fetchLimit = 1
+        return try? container.mainContext.fetch(d).first
+    }
+}
+
+/// Things a notification tap asks the UI to open.
+@Observable final class Router {
+    static let shared = Router()
+    var checkIn = false
+}
+
+// MARK: - Places (GPS gyms + home)
+
+final class Places: NSObject, CLLocationManagerDelegate {
+    static let shared = Places()
+    private let mgr = CLLocationManager()
+    private var once: ((CLLocation?) -> Void)?
+
+    var status: CLAuthorizationStatus { mgr.authorizationStatus }
+
+    func start() {
+        mgr.delegate = self
+        Task { @MainActor in self.refresh() }
+    }
+
+    func requestAlways() { mgr.requestAlwaysAuthorization() }
+
+    /// One-shot current location.
+    func here(_ done: @escaping (CLLocation?) -> Void) {
+        once = done
+        if mgr.authorizationStatus == .notDetermined { mgr.requestAlwaysAuthorization() }
+        mgr.requestLocation()
+    }
+
+    /// Re-register geofences for every gym with a location, plus home.
+    @MainActor func refresh() {
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        for r in mgr.monitoredRegions { mgr.stopMonitoring(for: r) }
+        for g in Store.all(Gym.self, AppState.container.mainContext) {
+            if let la = g.latitude, let lo = g.longitude { watch("gym:" + g.name, la, lo) }
+        }
+        let d = UserDefaults.standard
+        if d.object(forKey: Prefs.homeLat) != nil { watch("home", d.double(forKey: Prefs.homeLat), d.double(forKey: Prefs.homeLon)) }
+    }
+
+    private func watch(_ id: String, _ lat: Double, _ lon: Double) {
+        let r = CLCircularRegion(center: CLLocationCoordinate2D(latitude: lat, longitude: lon), radius: 150, identifier: id)
+        r.notifyOnEntry = true
+        r.notifyOnExit = false
+        mgr.startMonitoring(for: r)
+    }
+
+    func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let l = locations.last
+        DispatchQueue.main.async { self.once?(l); self.once = nil }
+    }
+
+    func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
+        print("Places: location failed: \(error)")
+        DispatchQueue.main.async { self.once?(nil); self.once = nil }
+    }
+
+    func locationManager(_ m: CLLocationManager, didEnterRegion region: CLRegion) {
+        let id = region.identifier
+        Task { @MainActor in Places.entered(id) }
+    }
+
+    @MainActor static func entered(_ id: String) {
+        let ctx = AppState.container.mainContext
+        let recent = Store.all(Workout.self, ctx).filter { $0.end != nil }.max { $0.start < $1.start }
+        if id.hasPrefix("gym:") {
+            let name = String(id.dropFirst(4))
+            UserDefaults.standard.set(name, forKey: Prefs.gym)
+            guard AppState.active == nil, (recent?.end).map({ Date.now.timeIntervalSince($0) > 3 * 3600 }) ?? true else { return }
+            notify("gym", "You're at \(name)", "LiftLog switched to \(name) and its machine weights.")
+        } else if id == "home", let w = recent, let end = w.end, Date.now.timeIntervalSince(end) < 5 * 3600, w.pump.isEmpty {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["checkin"])
+            notify("home-checkin", "You're home. How was the pump?", "Rate today's pump and add your weight and photos.", checkIn: true)
+        }
+    }
+
+    static func notify(_ id: String, _ title: String, _ body: String, checkIn: Bool = false, after: TimeInterval? = nil) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        c.sound = .default
+        if checkIn { c.userInfo = ["checkin": true] }
+        let trigger = after.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: trigger))
+    }
+
+    static var homeSet: Bool { UserDefaults.standard.object(forKey: Prefs.homeLat) != nil }
+}
+
+// MARK: - Apple Health
+
+enum HealthSync {
+    static let store = HKHealthStore()
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: Prefs.health) && HKHealthStore.isHealthDataAvailable() }
+
+    /// Returns an error message, or nil when access was granted.
+    static func authorize() async -> String? {
+        guard HKHealthStore.isHealthDataAvailable() else { return "Apple Health isn't available on this device." }
+        do {
+            try await store.requestAuthorization(toShare: [HKObjectType.workoutType(), HKQuantityType(.bodyMass)], read: [])
+            return nil
+        } catch {
+            print("HealthSync: authorization failed: \(error)")
+            return "This install can't use Apple Health (\(error.localizedDescription)). Install the LiftLog-health build from SideStore to enable it."
+        }
+    }
+
+    static func save(workoutFrom start: Date, to end: Date) {
+        guard enabled else { return }
+        Task {
+            let config = HKWorkoutConfiguration()
+            config.activityType = .traditionalStrengthTraining
+            let b = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+            do {
+                try await b.beginCollection(at: start)
+                try await b.endCollection(at: end)
+                _ = try await b.finishWorkout()
+            } catch { print("HealthSync: workout save failed: \(error)") }
+        }
+    }
+
+    static func save(weight: Double, at date: Date = .now) {
+        guard enabled else { return }
+        let s = HKQuantitySample(type: HKQuantityType(.bodyMass), quantity: HKQuantity(unit: .pound(), doubleValue: weight), start: date, end: date)
+        Task { do { try await store.save(s) } catch { print("HealthSync: weight save failed: \(error)") } }
+    }
+}
+
+// MARK: - Live Activity
+
+@MainActor enum LiveRest {
+    static func sync(_ w: Workout?, timer: RestTimer) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let acts = Activity<RestAttributes>.activities
+        guard let w else {
+            for a in acts { Task { await a.end(nil, dismissalPolicy: .immediate) } }
+            return
+        }
+        let e = w.currentEntry
+        let detail: String
+        if let e, let s = e.currentSet {
+            let n = (e.sortedSets.firstIndex { $0 === s } ?? 0) + 1
+            detail = "Set \(n) of \(e.sets.count) · \(fmtWeight(s.weight)) × \(s.reps)"
+        } else { detail = "All sets done" }
+        let state = RestAttributes.ContentState(restStart: timer.start, restEnd: timer.start?.addingTimeInterval(Double(timer.target)),
+                                                exercise: e?.exerciseName ?? w.name, detail: detail, done: w.doneSets, total: w.totalSets)
+        let content = ActivityContent(state: state, staleDate: nil)
+        if let a = acts.first {
+            Task { await a.update(content) }
+        } else {
+            do { _ = try Activity.request(attributes: RestAttributes(workout: w.name), content: content) }
+            catch { print("LiveRest: couldn't start Live Activity: \(error)") }
+        }
+    }
+}
+
+// MARK: - Siri
+
+@MainActor enum SiriLog {
+    static func log(weight: Double?, reps: Int?) -> String {
+        let ctx = AppState.container.mainContext
+        guard let w = AppState.active else { return "You don't have a workout going." }
+        guard let e = w.currentEntry, let s = e.currentSet else { return "Every set in \(w.name) is already logged." }
+        if let weight { s.weight = weight }
+        if let reps { s.reps = reps }
+        _ = Store.toggle(s, in: e, workout: w, timer: AppState.timer, ctx)
+        try? ctx.save()
+        let rest = AppState.timer.isRunning ? " Rest \(fmtTime(AppState.timer.target))." : ""
+        return "Logged \(fmtWeight(s.weight)) for \(s.reps) on \(e.exerciseName).\(rest)"
+    }
+}
+
+struct LogSetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Log a set"
+    static var description = IntentDescription("Logs the weight and reps of your current set in LiftLog.")
+    @Parameter(title: "Weight", description: "Pounds", requestValueDialog: "What weight?") var weight: Double
+    @Parameter(title: "Reps", requestValueDialog: "How many reps?") var reps: Int
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(SiriLog.log(weight: weight, reps: reps))")
+    }
+}
+
+struct CompleteSetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Complete set"
+    static var description = IntentDescription("Logs your current set with the weight and reps already filled in.")
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(SiriLog.log(weight: nil, reps: nil))")
+    }
+}
+
+struct LiftLogShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: LogSetIntent(), phrases: ["Log a set in \(.applicationName)", "Log my set in \(.applicationName)"],
+                    shortTitle: "Log a set", systemImageName: "dumbbell")
+        AppShortcut(intent: CompleteSetIntent(), phrases: ["Complete set in \(.applicationName)", "Done with my set in \(.applicationName)"],
+                    shortTitle: "Complete set", systemImageName: "checkmark.circle")
+    }
+}
+
+// MARK: - Backup
+
+enum Backup {
+    struct SetRow: Codable { let order: Int, weight: Double, reps: Int, rir: Int, kind: String, done: Bool, doneAt: Date?, rest: Int? }
+    struct ExerciseRow: Codable { let name: String, muscle: String, equipment: String, sets: [SetRow] }
+    struct WorkoutRow: Codable { let name: String, start: Date, end: Date?, gym: String, plan: String?, pump: [String: Int], exercises: [ExerciseRow] }
+    struct BodyRow: Codable { let date: Date, weight: Double?, tag: String, hasPhoto: Bool }
+    struct MeasureRow: Codable { let date: Date, name: String, value: Double }
+    struct PlanRow: Codable { let name: String, items: [String] }
+    struct File: Codable { let exported: Date, workouts: [WorkoutRow], body: [BodyRow], measurements: [MeasureRow], plans: [PlanRow], customExercises: [String] }
+
+    /// Writes everything except photo pixels to a JSON file and returns its URL.
+    @MainActor static func write(_ ctx: ModelContext) throws -> URL {
+        let f = File(
+            exported: .now,
+            workouts: Store.all(Workout.self, ctx).sorted { $0.start < $1.start }.map { w in
+                WorkoutRow(name: w.name, start: w.start, end: w.end, gym: w.gymName, plan: w.planName, pump: w.pump,
+                           exercises: w.sortedEntries.map { e in
+                               ExerciseRow(name: e.exerciseName, muscle: e.muscle, equipment: e.equipment, sets: e.sortedSets.map {
+                                   SetRow(order: $0.order, weight: $0.weight, reps: $0.reps, rir: $0.rir, kind: $0.kind, done: $0.done, doneAt: $0.doneAt, rest: $0.restTaken)
+                               })
+                           })
+            },
+            body: Store.all(BodyLog.self, ctx).sorted { $0.date < $1.date }.map { BodyRow(date: $0.date, weight: $0.weight, tag: $0.tag, hasPhoto: $0.photo != nil) },
+            measurements: Store.all(Measurement.self, ctx).sorted { $0.date < $1.date }.map { MeasureRow(date: $0.date, name: $0.name, value: $0.value) },
+            plans: Store.all(Plan.self, ctx).map { p in PlanRow(name: p.name, items: p.sortedItems.map { "\($0.exerciseName) × \($0.sets)" }) },
+            customExercises: Store.all(Exercise.self, ctx).filter(\.isCustom).map(\.name))
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("LiftLog-backup-\(Date.now.formatted(.iso8601.year().month().day())).json")
+        try enc.encode(f).write(to: url)
+        return url
+    }
+}

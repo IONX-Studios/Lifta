@@ -4,18 +4,13 @@ import UserNotifications
 
 @main
 struct LiftLogApp: App {
-    let container: ModelContainer
-    private let timer = RestTimer()
+    let container = AppState.container
+    private let timer = AppState.timer
 
     init() {
-        do {
-            container = try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self,
-                                           WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self)
-        } catch {
-            fatalError("Could not open the LiftLog database: \(error)")
-        }
         Seed.ifNeeded(container.mainContext)
         PhoneSync.shared.start(container: container, timer: timer)
+        Places.shared.start()
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
@@ -37,6 +32,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
     }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.content.userInfo["checkin"] != nil { DispatchQueue.main.async { Router.shared.checkIn = true } }
+        completionHandler()
+    }
 }
 
 enum Tab: Hashable { case home, workout, plans, exercises, progress }
@@ -46,6 +46,8 @@ struct RootView: View {
     @State private var tab = Tab.home
     @Environment(RestTimer.self) private var timer
     @Query(filter: #Predicate<Workout> { $0.end == nil }) private var active: [Workout]
+    @Query(filter: #Predicate<Workout> { $0.end != nil }, sort: \Workout.start, order: .reverse) private var finished: [Workout]
+    @State private var router = Router.shared
 
     /// Changes whenever anything the watch shows changes.
     private var syncKey: String {
@@ -64,6 +66,10 @@ struct RootView: View {
         }
         .tint(.red)
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { _ in })) { OnboardingView() }
-        .onChange(of: syncKey, initial: true) { PhoneSync.shared.push(active.first) }
+        .onChange(of: syncKey, initial: true) {
+            PhoneSync.shared.push(active.first)
+            LiveRest.sync(active.first, timer: timer)
+        }
+        .sheet(isPresented: $router.checkIn) { CheckInSheet(workout: finished.first) }
     }
 }

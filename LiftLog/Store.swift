@@ -82,11 +82,93 @@ struct Point: Identifiable {
         ctx.insert(w)
         gym?.lastUsed = .now
         let lib = library(ctx)
-        for item in plan?.sortedItems ?? [] {
-            if let ex = resolve(item.exerciseName, lib) { add(ex, sets: item.sets, planWeight: item.weight, to: w, gym: gym, goal: goal, ctx) }
+        let items = (plan?.sortedItems ?? []).compactMap { i in resolve(i.exerciseName, lib).map { (ex: $0, item: i) } }
+        let deload = isDeload
+        for i in Order.spread(items.map(\.ex.muscle)) {
+            let (ex, item) = items[i]
+            add(ex, sets: deload ? Meso.deloadSets(item.sets) : item.sets, planWeight: item.weight, to: w, gym: gym, goal: goal, ctx)
+        }
+        if deload {
+            for e in w.entries {
+                for s in e.sets { s.weight = Meso.deloadWeight(s.weight); s.rir = min(4, s.rir + 2) }
+                e.hint = "Deload week: lighter and fewer sets so you recover. Back to normal next week."
+            }
         }
         try? ctx.save()
         return w
+    }
+
+    static var isDeload: Bool {
+        let d = UserDefaults.standard
+        let len = d.integer(forKey: Prefs.mesoLength)
+        guard len > 1, d.double(forKey: Prefs.mesoStart) > 0 else { return false }
+        return Meso.isDeload(start: Date(timeIntervalSince1970: d.double(forKey: Prefs.mesoStart)), length: len)
+    }
+
+    /// Drag-to-reorder from the workout overview.
+    static func move(_ w: Workout, from: IndexSet, to: Int) {
+        var list = w.sortedEntries
+        list.move(fromOffsets: from, toOffset: to)
+        for (i, e) in list.enumerated() { e.order = i }
+    }
+
+    /// "More volume": adds another exercise for a muscle, liked ones first, skipping what's already in the workout.
+    @discardableResult
+    static func addVolume(_ muscle: String, to w: Workout, gym: Gym?, goal: Goal, _ ctx: ModelContext) -> String? {
+        let used = Set(w.entries.map(\.exerciseName))
+        let pick = all(Exercise.self, ctx).filter { $0.muscle == muscle && !used.contains($0.name) && $0.replacedBy == nil && gym?.has($0.equipment) != false }
+            .sorted { ($0.liked ? 0 : 1, $0.isCompound ? 1 : 0, $0.name) < ($1.liked ? 0 : 1, $1.isCompound ? 1 : 0, $1.name) }.first
+        guard let ex = pick else { return nil }
+        add(ex, sets: 2, to: w, gym: gym, goal: goal, ctx)
+        try? ctx.save()
+        return ex.name
+    }
+
+    static func toggleSuperset(_ e: WorkoutExercise, with next: WorkoutExercise) {
+        if e.superset != 0 && e.superset == next.superset { e.superset = 0; next.superset = 0; return }
+        let g = (e.workout?.entries.map(\.superset).max() ?? 0) + 1
+        e.superset = g; next.superset = g
+    }
+
+    static func partners(_ e: WorkoutExercise) -> [WorkoutExercise] {
+        guard e.superset != 0, let w = e.workout else { return [] }
+        return w.sortedEntries.filter { $0.superset == e.superset && $0 !== e }
+    }
+
+    static func addWarmups(_ e: WorkoutExercise, _ ctx: ModelContext) {
+        guard let work = e.currentSet?.weight else { return }
+        let ws = Warmup.sets(work: work, equipment: e.equipment)
+        for s in e.sets { s.order += ws.count }
+        for (i, w) in ws.enumerated() {
+            let s = SetLog(order: i, weight: w.weight, reps: w.reps, rir: 4)
+            s.kind = SetKind.warmup.rawValue
+            ctx.insert(s)
+            e.sets.append(s)
+        }
+    }
+
+    /// Change the remaining sets after coaching advice.
+    static func apply(_ a: Coach.Advice, to e: WorkoutExercise) {
+        for s in e.sets where !s.done && !s.skipped && s.kind != SetKind.warmup.rawValue {
+            switch a {
+            case .addWeight(let w), .dropWeight(let w): s.weight = w
+            case .addReps(let r): s.reps = r
+            }
+        }
+    }
+
+    /// A new best estimated max for this exercise (in this gym's units), or nil.
+    static func personalRecord(_ s: SetLog, in e: WorkoutExercise, _ ctx: ModelContext) -> String? {
+        guard s.isHard, s.weight > 0 else { return nil }
+        let past = entries(e.exerciseName, ctx).filter { $0.workout?.end != nil && $0.workout?.gymName == e.workout?.gymName }
+            .flatMap(\.sets).filter(\.isHard)
+        guard !past.isEmpty else { return nil }
+        let best = past.map { Strength.e1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+        let now = Strength.e1RM(weight: s.weight, reps: s.reps)
+        let heaviest = past.map(\.weight).max() ?? 0
+        if s.weight > heaviest { return "New weight PR: \(fmtWeight(s.weight)) lbs on \(e.exerciseName)" }
+        if now > best + 0.5 { return "New PR on \(e.exerciseName): est. max \(fmtWeight(now.rounded())) lbs (+\(fmtWeight((now - best).rounded())))" }
+        return nil
     }
 
     /// The exercise to actually do, following a saved "always use instead" swap.
@@ -161,8 +243,13 @@ struct Point: Identifiable {
         guard set.done else { set.doneAt = nil; set.restTaken = nil; return nil }
         let now = Date.now
         if let prev = workout.allSets.compactMap(\.doneAt).max() { set.restTaken = min(Int(now.timeIntervalSince(prev)), 900) }
+        else { workout.start = now } // the clock starts at the first set, not when the workout was created
         set.doneAt = now
-        timer.begin(Rest.suggested(base: e.restSeconds, history: restHistory(e.exerciseName, ctx)))
+        let anyLeft = workout.allSets.contains { !$0.done && !$0.skipped }
+        let partnerNext = partners(e).contains { $0.order > e.order && $0.currentSet != nil }
+        if !anyLeft { timer.stop() }
+        else if partnerNext { timer.stop() } // superset: go straight to the partner, rest after the round
+        else { timer.begin(Rest.suggested(base: e.restSeconds, history: restHistory(e.exerciseName, ctx))) }
         let m = e.muscle
         let sets = workout.entries.filter { $0.muscle == m }.flatMap(\.sets)
         guard sets.allSatisfy({ $0.done || $0.skipped }), !workout.feedbackGiven.contains(m) else { return nil }

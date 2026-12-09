@@ -123,7 +123,10 @@ struct LiftsView: View {
         let recent = finished.filter { $0.start >= since }
         let lib = Store.library(ctx)
         let titles = ["squat": "Squat pattern", "bench": "Horizontal press", "press": "Overhead press", "hinge": "Hinge",
-                      "pull": "Vertical pull", "row": "Row", "raise": "Raises", "curl": "Curls", "push": "Triceps"]
+                      "pull": "Vertical pull", "row": "Row", "raise": "Raises", "curl": "Curls", "push": "Triceps",
+                      "fly": "Flys", "rearfly": "Rear delts", "legext": "Leg extension", "legcurl": "Leg curl", "seatcurl": "Leg curl",
+                      "thrust": "Hip thrust", "lunge": "Lunges", "dip": "Dips", "skull": "Triceps", "overhead": "Triceps",
+                      "facepull": "Rear delts", "seatrow": "Row", "shrug": "Traps", "uprow": "Upright row", "pushup": "Horizontal press", "nordic": "Leg curl"]
         var byPattern: [String: [(String, Double)]] = [:]
         for name in Set(recent.flatMap(\.entries).filter { muscles.contains($0.muscle) }.map(\.exerciseName)) {
             guard let ex = lib[name], let c = Strength.change(Store.e1RMSeries(name, workouts: recent, gyms: gyms).map(\.value)) else { continue }
@@ -296,7 +299,7 @@ struct HistoryView: View {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(w.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                Text("\(w.start.formatted(date: .abbreviated, time: .omitted)) · \(w.gymName) · \(Int((w.end ?? w.start).timeIntervalSince(w.start) / 60)) min · \(w.allSets.filter(\.isHard).count) sets")
+                                Text("\(w.start.formatted(date: .abbreviated, time: .omitted)) · \(w.gymName) · \(w.minutes) min · \(w.allSets.filter(\.isHard).count) sets")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -349,8 +352,44 @@ struct MonthGrid: View {
 
 struct WorkoutSummary: View {
     let workout: Workout
+    @Environment(\.modelContext) private var ctx
+    @Query(sort: \BodyLog.date) private var logs: [BodyLog]
+    @State private var adding: [PendingPhoto] = []
+
     var body: some View {
+        let mine = logs.filter { $0.workoutStart == workout.start && $0.photo != nil }
         List {
+            Section {
+                if !mine.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(mine) { l in
+                                if let d = l.photo, let img = UIImage(data: d) {
+                                    Image(uiImage: img).resizable().scaledToFill().frame(width: 84, height: 112)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        .overlay(alignment: .bottomLeading) { Text(l.tag).font(.caption2.bold()).padding(4).shadow(radius: 2) }
+                                }
+                            }
+                        }
+                    }
+                }
+                PhotoBatch(photos: $adding)
+                if !adding.isEmpty {
+                    Button("Save \(adding.count) photo\(adding.count == 1 ? "" : "s") to this workout") {
+                        Store.savePhotos(adding, workoutStart: workout.start, ctx)
+                        try? ctx.save()
+                        adding = []
+                    }
+                    .bold()
+                }
+            } header: { Text("Photos") }
+            if !workout.pump.isEmpty {
+                Section("Pump") {
+                    ForEach(workout.pump.keys.sorted(), id: \.self) { m in
+                        HStack { Text(m); Spacer(); Text(String(repeating: "●", count: workout.pump[m] ?? 0)).foregroundStyle(.red) }
+                    }
+                }
+            }
             ForEach(workout.sortedEntries) { e in
                 Section(e.exerciseName) {
                     ForEach(e.sortedSets.filter(\.done)) { s in

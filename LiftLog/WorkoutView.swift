@@ -48,47 +48,42 @@ struct WorkoutView: View {
     @Query private var gyms: [Gym]
     @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
     @AppStorage(Prefs.gym) private var gymName = ""
-    @State private var focus = false
+    @AppStorage("hideCompleted") private var hideDone = false
+    @AppStorage("workoutOverview") private var overview = true
+    @State private var focusAt: FocusStart?
     @State private var picking = false
     @State private var finishing = false
     @State private var gymSheet = false
     @State private var feedback: MuscleID?
     @State private var detail: WorkoutExercise?
     @State private var swapping: WorkoutExercise?
+    @State private var toast: String?
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
 
     var body: some View {
         List {
-            ForEach(workout.sortedEntries) { e in
-                Section {
-                    header(e)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove", systemImage: "trash") }
-                            Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
-                        }
-                    HStack(spacing: 6) {
-                        Text("SET").frame(width: 34)
-                        Text("PREV").frame(maxWidth: .infinity)
-                        Text("LBS").frame(width: 64)
-                        Text("REPS").frame(width: 50)
-                        Text("RIR").frame(width: 40)
-                        Text("✓").frame(width: 36)
-                    }
-                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    ForEach(Array(e.sortedSets.enumerated()), id: \.element.id) { i, s in
-                        SetRow(set: s, number: i + 1,
-                               onLog: { log(s, e) },
-                               onAddBelow: { Store.addSet(after: s, in: e, ctx) },
-                               onDelete: { Store.delete(s, ctx) })
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) { Store.delete(s, ctx) } label: { Label("Delete", systemImage: "trash") }
-                            }
-                    }
-                    Button("+ Add set") { Store.addSet(after: nil, in: e, ctx) }.font(.subheadline.weight(.semibold))
+            Section {
+                Picker("View", selection: $overview) {
+                    Text("Overview").tag(true)
+                    Text("Full list").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                if Store.isDeload {
+                    Label("Deload week: lighter weights, fewer sets.", systemImage: "leaf").font(.subheadline).foregroundStyle(.green)
                 }
             }
+            if overview { overviewSections } else { fullSections }
             Section {
+                Menu {
+                    ForEach(Array(Set(workout.entries.map(\.muscle))).sorted(), id: \.self) { m in
+                        Button(m) {
+                            let added = Store.addVolume(m, to: workout, gym: gyms.current(gymName), goal: goal, ctx)
+                            show(added.map { "Added \($0) for more \(m.lowercased()) volume" } ?? "No other \(m.lowercased()) exercises at this gym")
+                        }
+                    }
+                } label: { Label("More volume", systemImage: "plus.square.on.square") }
                 Button { picking = true } label: { Label("Add exercise", systemImage: "plus") }
                 Button { finishing = true } label: { Label("Finish workout", systemImage: "flag.checkered") }.bold()
             }
@@ -103,14 +98,17 @@ struct WorkoutView: View {
                     .labelStyle(.titleAndIcon).font(.footnote.weight(.semibold))
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { focus = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                    .accessibilityLabel("Focus mode")
+                Button { focusAt = FocusStart(uid: nil) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                    .accessibilityLabel("Full screen")
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if timer.isRunning { RestBar().onTapGesture { focus = true } }
+            VStack(spacing: 6) {
+                if let toast { ToastView(text: toast) }
+                if timer.isRunning { RestBar().onTapGesture { focusAt = FocusStart(uid: nil) } }
+            }
         }
-        .fullScreenCover(isPresented: $focus) { FocusView(workout: workout) }
+        .fullScreenCover(item: $focusAt) { f in FocusView(workout: workout, startUID: f.uid) }
         .sheet(isPresented: $picking) {
             ExercisePicker { ex in Store.add(ex, to: workout, gym: gyms.current(gymName), goal: goal, ctx) }
         }
@@ -120,7 +118,8 @@ struct WorkoutView: View {
         .sheet(item: $detail) { e in
             if let ex = Store.library(ctx)[e.exerciseName] {
                 NavigationStack {
-                    HowToView(exercise: ex, onSwap: { detail = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { swapping = e } })
+                    HowToView(exercise: ex, workWeight: e.currentSet?.weight,
+                              onSwap: { detail = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { swapping = e } })
                 }
             }
         }
@@ -128,12 +127,140 @@ struct WorkoutView: View {
         .onChange(of: gymName) { _, new in workout.gymName = new }
     }
 
+    // MARK: Overview: done / now / up next
+
+    @ViewBuilder private var overviewSections: some View {
+        let all = workout.sortedEntries
+        let done = all.filter(\.isComplete)
+        let todo = all.filter { !$0.isComplete }
+        let now = workout.currentEntry
+        if !done.isEmpty {
+            Section {
+                if !hideDone {
+                    ForEach(done) { e in
+                        Button { detail = e } label: { overviewRow(e, now: false) }
+                            .opacity(0.5)
+                            .swipeActions(edge: .trailing) {
+                                Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus") }.tint(.red)
+                            }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Completed · \(done.count)")
+                    Spacer()
+                    Button(hideDone ? "Show" : "Hide") { withAnimation { hideDone.toggle() } }.textCase(nil)
+                }
+            }
+        }
+        Section {
+            ForEach(todo) { e in
+                HStack(spacing: 0) {
+                    Button { focusAt = FocusStart(uid: e.uid) } label: { overviewRow(e, now: e === now) }.buttonStyle(.borderless)
+                    Menu { entryMenu(e) } label: {
+                        Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 36)
+                    }
+                    .accessibilityLabel("Options for \(e.exerciseName)")
+                }
+                .listRowBackground(e === now ? Color.red.opacity(0.14) : Color(.secondarySystemGroupedBackground))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove", systemImage: "trash") }
+                        Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
+                    }
+            }
+            .onMove { from, to in
+                var t = todo
+                t.move(fromOffsets: from, toOffset: to)
+                for (i, e) in (done + t).enumerated() { e.order = i }
+            }
+        } header: {
+            Text(todo.isEmpty ? "All done" : "Up next · hold and drag to reorder")
+        }
+    }
+
+    private func overviewRow(_ e: WorkoutExercise, now: Bool) -> some View {
+        let logged = e.sets.filter(\.done).count
+        let sub: String = e.isComplete ? "\(logged) sets · completed"
+            : e.currentSet.map { s in "\(now ? "Now · " : "")set \(logged + 1) of \(e.sets.filter { !$0.skipped }.count) · \(fmtWeight(s.weight)) × \(s.reps)" } ?? ""
+        return HStack(spacing: 10) {
+            Circle().fill(Color.muscle(e.muscle)).frame(width: 9, height: 9)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.exerciseName).font(now ? .headline : .body).foregroundStyle(.primary)
+                Text(sub).font(.caption).foregroundStyle(now ? Color.red : Color.secondary)
+            }
+            Spacer()
+            if e.superset != 0 { SupersetPill(group: e.superset) }
+            if e.isComplete { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func entryMenu(_ e: WorkoutExercise) -> some View {
+        let list = workout.sortedEntries
+        if let i = list.firstIndex(where: { $0 === e }), i + 1 < list.count {
+            let next = list[i + 1]
+            Button { Store.toggleSuperset(e, with: next) } label: {
+                Label(e.superset != 0 && e.superset == next.superset ? "Undo superset" : "Superset with \(next.exerciseName)", systemImage: "link")
+            }
+        }
+        Button { swapping = e } label: { Label("Swap exercise", systemImage: "arrow.left.arrow.right") }
+        Button { detail = e } label: { Label("Form, setup & history", systemImage: "info.circle") }
+        Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus") }
+        if e.sets.allSatisfy({ !$0.done }), e.isCompound { Button { Store.addWarmups(e, ctx) } label: { Label("Add warm-up sets", systemImage: "flame") } }
+        if let ex = Store.library(ctx)[e.exerciseName] { WeakSideMenu(exercise: ex) }
+        Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove exercise", systemImage: "trash") }
+    }
+
+    // MARK: Full list
+
+    @ViewBuilder private var fullSections: some View {
+        ForEach(workout.sortedEntries) { e in
+            Section {
+                header(e)
+                    .opacity(e.isComplete ? 0.55 : 1)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove", systemImage: "trash") }
+                        Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
+                    }
+                if !(hideDone && e.isComplete) {
+                    HStack(spacing: 6) {
+                        Text("SET").frame(width: 34)
+                        Text("PREV").frame(maxWidth: .infinity)
+                        Text("LBS").frame(width: 64)
+                        Text("REPS").frame(width: 50)
+                        Text("RIR").frame(width: 40)
+                        Text("✓").frame(width: 36)
+                    }
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(Array(e.sortedSets.enumerated()), id: \.element.id) { i, s in
+                        SetRow(set: s, number: i + 1,
+                               onLog: { log(s, e) },
+                               onAddBelow: { Store.addSet(after: s, in: e, ctx) },
+                               onDelete: { Store.delete(s, ctx) })
+                            .opacity(e.isComplete ? 0.55 : 1)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) { Store.delete(s, ctx) } label: { Label("Delete", systemImage: "trash") }
+                            }
+                    }
+                }
+                Button("+ Add set") { Store.addSet(after: nil, in: e, ctx) }.font(.subheadline.weight(.semibold))
+            }
+        }
+        if workout.entries.contains(where: \.isComplete) {
+            Section { Toggle("Minimize completed exercises", isOn: $hideDone).tint(.red) }
+        }
+    }
+
     private func header(_ e: WorkoutExercise) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 Button { detail = e } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        MuscleTag(muscle: e.muscle)
+                        HStack(spacing: 6) {
+                            MuscleTag(muscle: e.muscle)
+                            if e.superset != 0 { SupersetPill(group: e.superset) }
+                            if e.isComplete { Text("COMPLETED").font(.caption2.bold()).foregroundStyle(.green) }
+                        }
                         HStack(spacing: 4) {
                             Text(e.exerciseName).font(.headline).foregroundStyle(.primary)
                             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
@@ -147,26 +274,81 @@ struct WorkoutView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                Menu {
-                    Button { swapping = e } label: { Label("Swap exercise", systemImage: "arrow.left.arrow.right") }
-                    Button { detail = e } label: { Label("How-to & history", systemImage: "info.circle") }
-                    Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus") }
-                    Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove exercise", systemImage: "trash") }
-                } label: {
+                Menu { entryMenu(e) } label: {
                     Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Exercise options")
             }
-            if !e.hint.isEmpty {
+            if !e.hint.isEmpty, !e.isComplete {
                 Label(e.hint, systemImage: "arrow.up").font(.caption).foregroundStyle(.red)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.red.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+            }
+            if let side = Store.library(ctx)[e.exerciseName]?.weakSide, !e.isComplete {
+                Label(WeakSide.tip(side), systemImage: "arrow.left.and.right").font(.caption).foregroundStyle(.orange)
             }
         }
     }
 
     private func log(_ s: SetLog, _ e: WorkoutExercise) {
+        let wasDone = s.done
         if let m = Store.toggle(s, in: e, workout: workout, timer: timer, ctx) { feedback = MuscleID(id: m) }
+        guard !wasDone else { return }
+        if let pr = Store.personalRecord(s, in: e, ctx) { show("🏆 " + pr) }
+        else if let a = Coach.advice(weight: s.weight, reps: s.reps, rir: s.rir, range: goal.reps(compound: e.isCompound), targetRIR: goal.targetRIR,
+                                     increment: Progression.increment(equipment: e.equipment, compound: e.isCompound)), e.currentSet != nil {
+            Store.apply(a, to: e)
+            show(Coach.text(a) + " Next sets updated.")
+        }
+    }
+
+    private func show(_ text: String) {
+        withAnimation { toast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { withAnimation { if toast == text { toast = nil } } }
+    }
+}
+
+struct FocusStart: Identifiable {
+    let uid: String?
+    var id: String { uid ?? "current" }
+}
+
+struct SupersetPill: View {
+    let group: Int
+    var body: some View {
+        Label("Superset \(String(Character(UnicodeScalar(UInt8(64 + min(group, 26))))))", systemImage: "link")
+            .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(.orange).background(Color.orange.opacity(0.15), in: Capsule())
+    }
+}
+
+struct ToastView: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.horizontal, 12)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+enum WeakSide {
+    static func tip(_ side: String) -> String {
+        let strong = side == "Left" ? "right" : "left"
+        return "\(side) side is weaker: start one-arm/leg sets with your \(side.lowercased()) and stop the \(strong) at the same reps."
+    }
+}
+
+struct WeakSideMenu: View {
+    @Bindable var exercise: Exercise
+    var body: some View {
+        Picker(selection: $exercise.weakSide) {
+            Text("Both sides even").tag(String?.none)
+            Text("Left weaker").tag(String?.some("Left"))
+            Text("Right weaker").tag(String?.some("Right"))
+        } label: { Label("Left / right", systemImage: "arrow.left.and.right") }
+        .pickerStyle(.menu)
     }
 }
 
@@ -209,76 +391,142 @@ struct SetRow: View {
     }
 }
 
-/// One set at a time: big controls, rest ring, up next, switch exercises.
+/// One set at a time. Opens on the exercise you're on; finished exercises drop out of the queue.
 struct FocusView: View {
     @Bindable var workout: Workout
+    var startUID: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var ctx
     @Environment(RestTimer.self) private var timer
     @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
-    @State private var index = 0
+    @State private var currentUID: String?
     @State private var feedback: MuscleID?
+    @State private var form: WorkoutExercise?
+    @State private var swapping: WorkoutExercise?
+    @State private var toast: String?
 
-    private var entries: [WorkoutExercise] { workout.sortedEntries }
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
+    /// Exercises with sets left, plus the one on screen so its "done" card can show.
+    private var queue: [WorkoutExercise] { workout.sortedEntries.filter { !$0.isComplete || $0.uid == currentUID } }
+    private var current: WorkoutExercise? { queue.first { $0.uid == currentUID } ?? queue.first }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                if entries.indices.contains(index) { content(entries[index]) } else { Text("No exercises yet").padding(.top, 80) }
+                if let e = current { content(e) } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "checkmark.seal.fill").font(.largeTitle).foregroundStyle(.green)
+                        Text("Every exercise is done").font(.headline)
+                        Button("Back to workout") { dismiss() }.buttonStyle(.borderedProminent)
+                    }
+                    .padding(.top, 80)
+                }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .keyboardDone()
+            .safeAreaInset(edge: .bottom) { if let toast { ToastView(text: toast) } }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Close", systemImage: "chevron.down") } }
                 ToolbarItem(placement: .principal) {
-                    Text("\(workout.name) · \(workout.doneSets)/\(workout.totalSets) sets").font(.footnote).foregroundStyle(.secondary)
+                    Text("\(workout.entries.filter(\.isComplete).count) of \(workout.entries.count) done · \(workout.doneSets)/\(workout.totalSets) sets")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .sheet(item: $feedback) { m in FeedbackSheet(muscle: m.id, workout: workout) }
-            .onAppear { index = entries.firstIndex { $0.currentSet != nil } ?? 0 }
+            .sheet(item: $form) { e in
+                if let ex = Store.library(ctx)[e.exerciseName] {
+                    NavigationStack {
+                        HowToView(exercise: ex, workWeight: e.currentSet?.weight,
+                                  onSwap: { form = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { swapping = e } })
+                    }
+                }
+            }
+            .sheet(item: $swapping) { e in SwapSheet(entry: e) }
+            .onAppear { currentUID = startUID ?? workout.currentEntry?.uid }
         }
     }
 
     @ViewBuilder private func content(_ e: WorkoutExercise) -> some View {
+        let q = queue
+        let i = q.firstIndex { $0 === e } ?? 0
         VStack(spacing: 14) {
             HStack {
-                Button { index -= 1 } label: { Image(systemName: "chevron.left") }.disabled(index == 0)
-                VStack(spacing: 2) {
-                    MuscleTag(muscle: e.muscle)
-                    Text(e.exerciseName).font(.title2.bold()).multilineTextAlignment(.center)
-                    let r = goal.reps(compound: e.isCompound)
-                    Text("\(e.equipment) · \(r.lowerBound)–\(r.upperBound) reps · RIR \(goal.targetRIR)").font(.caption).foregroundStyle(.secondary)
+                Button { currentUID = q[i - 1].uid } label: { Image(systemName: "chevron.left") }.disabled(i == 0)
+                Button { form = e } label: {
+                    VStack(spacing: 2) {
+                        HStack(spacing: 6) {
+                            MuscleTag(muscle: e.muscle)
+                            if e.superset != 0 { SupersetPill(group: e.superset) }
+                        }
+                        HStack(spacing: 4) {
+                            Text(e.exerciseName).font(.title2.bold()).multilineTextAlignment(.center).foregroundStyle(.primary)
+                            Image(systemName: "info.circle").font(.body).foregroundStyle(.secondary)
+                        }
+                        let r = goal.reps(compound: e.isCompound)
+                        Text("\(e.equipment.isEmpty ? "Bodyweight" : e.equipment) · \(r.lowerBound)–\(r.upperBound) reps · RIR \(goal.targetRIR) · tap for form")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
-                Button { index += 1 } label: { Image(systemName: "chevron.right") }.disabled(index >= entries.count - 1)
+                .buttonStyle(.plain)
+                Button { currentUID = q[i + 1].uid } label: { Image(systemName: "chevron.right") }.disabled(i >= q.count - 1)
             }
             .font(.title3.weight(.semibold))
 
             HStack(spacing: 6) {
-                ForEach(Array(e.sortedSets.enumerated()), id: \.element.id) { i, s in
-                    Text(s.done ? "✓" : "\(i + 1)").font(.footnote.weight(.semibold))
+                ForEach(Array(e.sortedSets.enumerated()), id: \.element.id) { n, s in
+                    Text(s.done ? "✓" : s.kind == SetKind.warmup.rawValue ? "W" : "\(n + 1)").font(.footnote.weight(.semibold))
                         .frame(width: 30, height: 30)
                         .background(s.done ? Color.red : Color(.tertiarySystemFill), in: Circle())
                         .overlay(Circle().stroke(s.id == e.currentSet?.id ? Color.red : .clear, lineWidth: 2).padding(-3))
                 }
             }
 
+            if let side = Store.library(ctx)[e.exerciseName]?.weakSide {
+                Label(WeakSide.tip(side), systemImage: "arrow.left.and.right").font(.caption).foregroundStyle(.orange).card()
+            }
+            if e.isCompound, e.sets.allSatisfy({ !$0.done }), !e.sets.contains(where: { $0.kind == SetKind.warmup.rawValue }),
+               let w = e.currentSet?.weight, !Warmup.sets(work: w, equipment: e.equipment).isEmpty,
+               !workout.entries.contains(where: { $0.muscle == e.muscle && $0.order < e.order && $0.sets.contains(where: \.done) }) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Warm up first").font(.subheadline.bold())
+                        Text(Warmup.sets(work: w, equipment: e.equipment).map { "\(fmtWeight($0.weight))×\($0.reps)" }.joined(separator: " · "))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Add") { Store.addWarmups(e, ctx) }.buttonStyle(.bordered)
+                }
+                .card()
+            }
+
             if timer.isRunning { restPanel(next: e.currentSet) }
-            else if let s = e.currentSet { SetPanel(set: s, compound: e.isCompound, range: goal.reps(compound: e.isCompound)) { log(s, e) } }
+            else if let s = e.currentSet {
+                SetPanel(set: s, equipment: e.equipment, compound: e.isCompound, range: goal.reps(compound: e.isCompound)) { log(s, e) }
+            }
 
             if e.currentSet == nil {
                 VStack(spacing: 10) {
                     Label("\(e.exerciseName) done", systemImage: "checkmark.circle.fill").font(.headline)
-                    if index < entries.count - 1 {
-                        Button { index += 1 } label: { Text("Next: \(entries[index + 1].exerciseName)").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent).controlSize(.large)
+                    if let next = workout.sortedEntries.first(where: { !$0.isComplete && $0 !== e }) {
+                        Button { currentUID = workout.currentEntry?.uid ?? next.uid } label: {
+                            Text("Next: \((workout.currentEntry ?? next).exerciseName)").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
                     } else {
                         Button { dismiss() } label: { Text("Back to workout").frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent).controlSize(.large)
                     }
                 }
                 .card()
-            } else if index < entries.count - 1 {
-                Text("Then: \(entries[index + 1].exerciseName)").font(.footnote).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus").frame(maxWidth: .infinity) }
+                Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity) }
+            }
+            .buttonStyle(.bordered).controlSize(.large)
+            if e.currentSet != nil, i < q.count - 1 {
+                Text("Then: \(q[i + 1].exerciseName)").font(.footnote).foregroundStyle(.secondary)
             }
         }
         .padding()
@@ -313,7 +561,7 @@ struct FocusView: View {
                 if let s = next {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("UP NEXT").font(.caption).foregroundStyle(.secondary)
-                        Text("Set \(s.order + 1) · \(fmtWeight(s.weight)) lbs × \(s.reps) · RIR \(s.rir)").font(.headline)
+                        Text("\(fmtWeight(s.weight)) lbs × \(s.reps) · RIR \(s.rir)").font(.headline)
                     }
                     .card()
                 }
@@ -323,37 +571,65 @@ struct FocusView: View {
 
     private func log(_ s: SetLog, _ e: WorkoutExercise) {
         if let m = Store.toggle(s, in: e, workout: workout, timer: timer, ctx) { feedback = MuscleID(id: m) }
+        if let pr = Store.personalRecord(s, in: e, ctx) { show("🏆 " + pr) }
+        else if let a = Coach.advice(weight: s.weight, reps: s.reps, rir: s.rir, range: goal.reps(compound: e.isCompound), targetRIR: goal.targetRIR,
+                                     increment: Progression.increment(equipment: e.equipment, compound: e.isCompound)), e.currentSet != nil {
+            Store.apply(a, to: e)
+            show(Coach.text(a) + " Next sets updated.")
+        }
+        // Superset: jump straight to the partner.
+        if e.superset != 0, let next = workout.currentEntry, next.superset == e.superset { currentUID = next.uid }
+    }
+
+    private func show(_ text: String) {
+        withAnimation { toast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation { if toast == text { toast = nil } } }
     }
 }
 
+/// Big weight and reps controls. Tap either number to type it.
 struct SetPanel: View {
     @Bindable var set: SetLog
+    let equipment: String
     let compound: Bool
     let range: ClosedRange<Int>
     var onLog: () -> Void
+    @FocusState private var typing: Bool
 
     var body: some View {
+        let step = Progression.increment(equipment: equipment, compound: compound)
         VStack(spacing: 10) {
-            stepper(value: fmtWeight(set.weight), label: "lbs · last \(set.prevText)",
-                    minus: { set.weight = max(0, set.weight - (compound ? 5 : 2.5)) },
-                    plus: { set.weight += compound ? 5 : 2.5 })
-            stepper(value: "\(set.reps)", label: "reps · target \(range.lowerBound)–\(range.upperBound)",
-                    minus: { set.reps = max(0, set.reps - 1) }, plus: { set.reps += 1 })
+            stepper(label: "lbs · last \(set.prevText)", minus: { set.weight = max(0, set.weight - step) }, plus: { set.weight += step }) {
+                TextField("0", value: $set.weight, format: .number).keyboardType(.decimalPad)
+            }
+            if Plates.equipment.contains(equipment), let p = Plates.perSide(set.weight), !p.isEmpty {
+                Text("Per side: " + p.map { fmtWeight($0) }.joined(separator: " + ")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            stepper(label: "reps · target \(range.lowerBound)–\(range.upperBound)", minus: { set.reps = max(0, set.reps - 1) }, plus: { set.reps += 1 }) {
+                TextField("0", value: $set.reps, format: .number).keyboardType(.numberPad)
+            }
             Picker("Reps in reserve", selection: $set.rir) {
                 ForEach(0..<5) { Text($0 == 4 ? "4+" : "\($0)").tag($0) }
             }
             .pickerStyle(.segmented)
             Text("Reps in reserve").font(.caption).foregroundStyle(.secondary)
-            Button(action: onLog) { Label("Log set", systemImage: "checkmark").font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 40) }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+            Button { typing = false; onLog() } label: {
+                Label("Log set", systemImage: "checkmark").font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
         }
     }
 
-    private func stepper(value: String, label: String, minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
+    private func stepper<F: View>(label: String, minus: @escaping () -> Void, plus: @escaping () -> Void, @ViewBuilder field: () -> F) -> some View {
         HStack {
             Button(action: minus) { Image(systemName: "minus").frame(width: 48, height: 48) }.buttonStyle(.bordered).clipShape(Circle())
             VStack(spacing: 0) {
-                Text(value).font(.system(size: 36, weight: .heavy).monospacedDigit())
+                field()
+                    .focused($typing)
+                    .font(.system(size: 36, weight: .heavy).monospacedDigit())
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
                 Text(label).font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)

@@ -130,6 +130,7 @@ struct ExercisePicker: View {
 
 struct NewExerciseSheet: View {
     @Environment(\.modelContext) private var ctx
+    @Query private var gyms: [Gym]
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var muscle = "Chest"
@@ -142,7 +143,7 @@ struct NewExerciseSheet: View {
             Form {
                 TextField("Name", text: $name)
                 Picker("Muscle", selection: $muscle) { ForEach(muscleOrder, id: \.self) { Text($0) } }
-                Picker("Equipment", selection: $equipment) { ForEach([""] + Equipment.all, id: \.self) { Text($0.isEmpty ? "Bodyweight" : $0) } }
+                Picker("Equipment", selection: $equipment) { ForEach([""] + Equipment.all + Array(Set(gyms.flatMap(\.machines.keys))).sorted(), id: \.self) { Text($0.isEmpty ? "Bodyweight" : $0) } }
                 Toggle("Compound lift", isOn: $compound)
                 Stepper("Rest \(fmtTime(rest))", value: $rest, in: 30...300, step: 15)
             }
@@ -169,6 +170,8 @@ struct NewExerciseSheet: View {
 
 struct HowToView: View {
     @Bindable var exercise: Exercise
+    /// Today's working weight, for warm-up suggestions.
+    var workWeight: Double? = nil
     var onSwap: (() -> Void)? = nil
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Gym.name) private var gyms: [Gym]
@@ -184,6 +187,28 @@ struct HowToView: View {
                 if let onSwap {
                     Button(action: onSwap) { Label("Swap for a different exercise", systemImage: "arrow.left.arrow.right") }
                 }
+            }
+            if let tip = HowTo.setup[exercise.name] {
+                Section("Set up") { Label(tip, systemImage: "slider.horizontal.3").foregroundStyle(.primary) }
+            }
+            if exercise.isCompound, let w = workWeight ?? Store.lastSession(exercise.name, ctx)?.sets.first?.weight {
+                let ws = Warmup.sets(work: w, equipment: exercise.equipment)
+                if !ws.isEmpty {
+                    Section {
+                        Text(ws.map { "\(fmtWeight($0.weight)) × \($0.reps)" }.joined(separator: "  ·  ")).font(.body.monospacedDigit())
+                    } header: { Text("Warm-up before \(fmtWeight(w)) lbs") } footer: {
+                        Text("Easy reps, short rests. Only before the first exercise for this muscle.")
+                    }
+                }
+            }
+            Section {
+                Picker("Left / right", selection: $exercise.weakSide) {
+                    Text("Even").tag(String?.none)
+                    Text("Left weaker").tag(String?.some("Left"))
+                    Text("Right weaker").tag(String?.some("Right"))
+                }
+            } footer: {
+                Text(exercise.weakSide.map(WeakSide.tip) ?? "If one side can't keep up, mark it and LiftLog reminds you to lead with it and match reps.")
             }
             let recent = Store.entries(exercise.name, ctx).filter { $0.workout?.end != nil && $0.sets.contains(where: \.isHard) }
                 .sorted { ($0.workout?.start ?? .distantPast) > ($1.workout?.start ?? .distantPast) }.prefix(5)
@@ -288,6 +313,45 @@ struct SwapSheet: View {
 }
 
 enum HowTo {
+    /// Machine and bench settings for specific exercises.
+    static let setup: [String: String] = [
+        "Incline Dumbbell Press": "Set the bench to 30°, usually the 2nd or 3rd notch. Steeper turns it into a shoulder press.",
+        "Incline Barbell Bench": "Set the bench to 30°. The bar should touch your upper chest, just under the collarbone.",
+        "Smith Incline Press": "Bench at 30°, slid so the bar lands on your upper chest.",
+        "Incline Dumbbell Curl": "Set the bench to 45–60° so your arms hang behind your body for a bigger stretch.",
+        "Seated Dumbbell Press": "Set the bench to 80–90°, one notch back from straight up.",
+        "Chest-Supported Row": "Set the bench to 30–45° and lie chest-down, chin just over the top.",
+        "Spider Curl": "Set the bench to 45° and lie chest-down, arms hanging straight.",
+        "Cable Fly": "Dual pulley: both handles at chest height. Lower them for upper chest, raise them for lower chest.",
+        "Low-to-High Cable Fly": "Dual pulley: both handles at the bottom notch. Sweep up to eye level.",
+        "Cable Lateral Raise": "One pulley at the bottom (or wrist height). Stand side-on and raise across your body.",
+        "Cable Y-Raise": "Dual pulley: both at the bottom, cross the cables and raise in a Y.",
+        "Face Pull": "Pulley at face height or a little higher, rope attachment.",
+        "Cable Pushdown": "Pulley at the top, rope or straight bar.",
+        "Overhead Cable Extension": "Pulley at the bottom or at hip height. Face away and press overhead.",
+        "Rope Overhead Extension": "Pulley at chest height, face away, rope behind your head.",
+        "Bayesian Curl": "Pulley at the bottom, face away and step forward so your arm is behind you.",
+        "Cable Curl": "Pulley at the bottom, straight or EZ bar.",
+        "Single-Arm Pulldown": "Pulley at the top, single handle. Kneel or sit facing it.",
+        "Straight-Arm Pulldown": "Pulley at the top, rope or bar. Hinge forward slightly.",
+        "Seated Cable Row": "Pulley at the bottom, close-grip handle.",
+        "Lat Pulldown": "Thigh pad snug so you don't lift off the seat.",
+        "Leg Press": "Feet mid-platform, shoulder width. Set the safeties so knees can bend past 90°.",
+        "Hack Squat": "Shoulder pads snug, feet mid-platform. Release both safety handles before the first rep.",
+        "Leg Extension": "Line the knee up with the pivot dot, ankle pad just above the feet.",
+        "Seated Leg Curl": "Knee on the pivot, lap pad snug, ankle pad above the heels.",
+        "Lying Leg Curl": "Knees just off the pad, ankle pad above the heels.",
+        "Pec Deck": "Seat so the handles are at mid-chest. Arms slightly bent.",
+        "Rear Delt Fly": "Pec deck facing the pad, handles at shoulder height.",
+        "Machine Chest Press": "Seat so the handles line up with mid-chest.",
+        "Machine Shoulder Press": "Seat so the handles start at shoulder height.",
+        "Back Squat": "Rack the bar at mid-chest. Safeties just below your bottom position.",
+        "Front Squat": "Rack the bar at upper-chest height. Safeties just below your bottom position.",
+        "Barbell Bench Press": "Eyes under the bar. Safeties just above chest height.",
+        "Hip Thrust": "Bench edge just under your shoulder blades. Pad on the bar.",
+        "Preacher Curl": "Seat so your armpits sit on the top of the pad.",
+    ]
+
     static let text: [String: (setup: [String], cues: [String])] = [
         "bench": (["Lie with eyes under the bar, feet flat on the floor", "Squeeze shoulder blades back and down", "Grip just outside shoulder width"],
                   ["Lower to mid-chest, elbows about 45°", "Press up and slightly back", "Keep your butt on the bench"]),
@@ -307,6 +371,38 @@ enum HowTo {
                  ["Push down until arms are straight", "Only the forearms move", "Control back up to chest height"]),
         "hinge": (["Bar at your hips, feet hip width", "Soft knees, keep them there"],
                   ["Push hips back, bar slides down your thighs", "Stop when hamstrings are stretched", "Squeeze glutes to stand up"]),
+        "fly": (["Handles at chest height, one step forward of the stack", "Soft bend in the elbows, keep it fixed", "Chest up, shoulders down"],
+                ["Hug a big tree: hands meet in front of your chest", "Feel the stretch across your chest at the back", "Elbows stay bent the same amount"]),
+        "rearfly": (["Seat so handles are at shoulder height", "Chest against the pad", "Arms straight out in front"],
+                    ["Sweep arms out to the sides", "Lead with the back of your hands", "Don't squeeze the shoulder blades together hard"]),
+        "legext": (["Knee lined up with the machine's pivot", "Ankle pad just above the feet", "Hold the handles, hips down"],
+                   ["Straighten your knees fully", "Pause and squeeze the quads at the top", "Lower slowly to a full bend"]),
+        "seatcurl": (["Knee lined up with the pivot", "Lap pad snug on your thighs", "Ankle pad just above the heels"],
+                     ["Pull your heels down and under", "Lean your torso forward a little for more stretch", "Return slowly to straight legs"]),
+        "legcurl": (["Knees just off the end of the pad", "Ankle pad just above the heels", "Hips pressed into the pad"],
+                    ["Curl heels toward your glutes", "Keep hips down, don't arch", "Lower slowly to almost straight"]),
+        "thrust": (["Upper back on the bench edge, bar over the hip crease", "Feet flat, shins vertical at the top", "Use a pad on the bar"],
+                   ["Tuck your chin, ribs down", "Drive through your heels until hips are level", "Squeeze glutes, don't arch your lower back"]),
+        "shrug": (["Stand tall, weights at your sides", "Arms straight and relaxed"],
+                  ["Lift shoulders straight up to your ears", "Pause one second at the top", "Don't roll the shoulders"]),
+        "uprow": (["Grip about shoulder width", "Bar against your thighs"],
+                  ["Lead with your elbows, up and out", "Stop when elbows reach shoulder height", "Bar stays close to your body"]),
+        "dip": (["Grip the bars, arms locked out", "Lean slightly forward for chest, upright for triceps", "Bend knees and cross ankles"],
+                ["Lower until shoulders are just below elbows", "Elbows travel back, not flared", "Press back up to lockout"]),
+        "lunge": (["Dumbbells at your sides, stand tall", "Long step so both knees reach about 90°"],
+                  ["Drop the back knee straight down", "Front knee tracks over the toes", "Drive through the front heel"]),
+        "overhead": (["Rope or dumbbell overhead, back to the pulley", "Elbows pointing up, close to your head"],
+                     ["Lower behind your head for a deep stretch", "Only the forearms move", "Extend fully overhead"]),
+        "skull": (["Lie on a flat bench, bar over your shoulders", "Grip shoulder width or narrower"],
+                  ["Bend at the elbow, bar toward the forehead", "Upper arms stay still, angled slightly back", "Extend back up without locking hard"]),
+        "facepull": (["Pulley at face height, rope attachment", "Thumbs toward you, step back"],
+                     ["Pull the rope toward your eyes", "Split the rope and rotate hands back", "Elbows high, at shoulder level"]),
+        "seatrow": (["Feet on the platform, knees soft", "Sit tall, chest up", "Arms long to start"],
+                    ["Pull handle to your belly button", "Squeeze shoulder blades back", "Let your shoulders reach forward on the way back"]),
+        "pushup": (["Hands just outside shoulders", "Body in a straight line from head to heels"],
+                   ["Lower your chest to the floor", "Elbows about 45° from your body", "Push the floor away"]),
+        "nordic": (["Kneel on a pad, ankles anchored", "Body straight from knees to head"],
+                   ["Lean forward as slowly as you can", "Catch yourself with your hands", "Push off lightly and pull back up with the hamstrings"]),
     ]
 }
 
@@ -333,7 +429,7 @@ struct Figure: View {
                 func dot(_ c: CGPoint, _ r: CGFloat, _ col: Color) {
                     gc.fill(Path(ellipseIn: CGRect(x: c.x - r * s, y: c.y - r * s, width: 2 * r * s, height: 2 * r * s)), with: .color(col))
                 }
-                if pattern == "bench" {
+                if ["bench", "skull", "legcurl", "thrust"].contains(pattern) {
                     gc.fill(Path(roundedRect: CGRect(x: dx + 40 * s, y: 96 * s, width: 120 * s, height: 6 * s), cornerRadius: 3 * s), with: .color(.gray))
                 }
                 line(CGPoint(x: dx + 20 * s, y: 142 * s), CGPoint(x: dx + 180 * s, y: 142 * s), 2, .gray.opacity(0.5))
@@ -341,6 +437,7 @@ struct Figure: View {
                 dot(pt("h"), 9, .white)
                 switch poses.bar {
                 case .dot: dot(pt("w1"), 7, .red)
+                case .ankle: dot(pt("a1"), 7, .red)
                 case .line: line(pt("w1"), pt("w2"), 5, .red)
                 case .hands: dot(pt("w1"), 6, .red); dot(pt("w2"), 6, .red)
                 }
@@ -351,7 +448,7 @@ struct Figure: View {
 }
 
 enum Poses {
-    enum Bar { case dot, line, hands }
+    enum Bar { case dot, line, hands, ankle }
     typealias Pose = [String: CGPoint]
     static let limbs = [("n", "hp"), ("hp", "k1"), ("k1", "a1"), ("hp", "k2"), ("k2", "a2"), ("n", "e1"), ("e1", "w1"), ("n", "e2"), ("e2", "w2")]
 
@@ -380,8 +477,65 @@ enum Poses {
     static let row = (hinge.1,
                       side(["h": (140, 44), "n": (128, 48), "hp": (94, 74), "k1": (104, 104), "a1": (100, 134), "e1": (108, 62), "w1": (118, 80)]))
 
+    // Front view, arms sweep from wide to together (cable fly, pec deck).
+    static let fly = (stand(["e1": (70, 38), "w1": (46, 44), "e2": (130, 38), "w2": (154, 44)]),
+                      stand(["e1": (84, 46), "w1": (97, 52), "e2": (116, 46), "w2": (103, 52)]))
+    // Seated, side view: knee straightens.
+    static let legext = (p(["h": (86, 42), "n": (88, 54), "hp": (92, 96), "k1": (124, 96), "a1": (128, 132), "k2": (124, 96), "a2": (128, 132),
+                            "e1": (92, 76), "w1": (104, 94), "e2": (92, 76), "w2": (104, 94)]),
+                         p(["h": (86, 42), "n": (88, 54), "hp": (92, 96), "k1": (124, 96), "a1": (158, 92), "k2": (124, 96), "a2": (158, 92),
+                            "e1": (92, 76), "w1": (104, 94), "e2": (92, 76), "w2": (104, 94)]))
+    // Lying face down, side view: heel curls toward the glutes.
+    static let legcurl = (side(["h": (154, 88), "n": (140, 94), "hp": (94, 94), "k1": (56, 94), "a1": (22, 94), "e1": (146, 112), "w1": (162, 114)]),
+                          side(["h": (154, 88), "n": (140, 94), "hp": (94, 94), "k1": (56, 94), "a1": (62, 60), "e1": (146, 112), "w1": (162, 114)]))
+    // Upper back on a bench, hips drive up.
+    static let thrust = (side(["h": (160, 84), "n": (146, 92), "hp": (104, 118), "k1": (70, 100), "a1": (66, 134), "e1": (130, 106), "w1": (108, 114)]),
+                         side(["h": (160, 84), "n": (146, 92), "hp": (106, 90), "k1": (70, 94), "a1": (66, 134), "e1": (128, 88), "w1": (108, 88)]))
+    static let shrug = (stand(["e1": (88, 56), "w1": (86, 80), "e2": (112, 56), "w2": (114, 80)]),
+                        stand(["n": (100, 26), "h": (100, 14), "e1": (88, 48), "w1": (86, 72), "e2": (112, 48), "w2": (114, 72)]))
+    static let uprow = (stand(["e1": (90, 56), "w1": (96, 78), "e2": (110, 56), "w2": (104, 78)]),
+                        stand(["e1": (72, 30), "w1": (94, 40), "e2": (128, 30), "w2": (106, 40)]))
+    // Side view on parallel bars, knees bent: body lowers, elbows travel back.
+    static let dip = (side(["h": (100, 22), "n": (100, 36), "hp": (100, 82), "k1": (96, 108), "a1": (112, 124), "e1": (100, 60), "w1": (100, 82)]),
+                      side(["h": (104, 46), "n": (102, 60), "hp": (98, 104), "k1": (94, 130), "a1": (110, 140), "e1": (80, 74), "w1": (100, 82)]))
+    static let lunge = (p(["h": (100, 18), "n": (100, 32), "hp": (100, 76), "k1": (102, 104), "a1": (104, 134), "k2": (98, 104), "a2": (96, 134),
+                           "e1": (100, 54), "w1": (100, 76), "e2": (100, 54), "w2": (100, 76)]),
+                        p(["h": (100, 42), "n": (100, 56), "hp": (100, 98), "k1": (126, 104), "a1": (124, 134), "k2": (86, 126), "a2": (64, 134),
+                           "e1": (100, 78), "w1": (100, 98), "e2": (100, 78), "w2": (100, 98)]))
+    // Seated, elbows up by the head; forearms extend overhead.
+    static let overhead = (side(["h": (100, 40), "n": (100, 54), "hp": (100, 96), "k1": (126, 96), "a1": (128, 134), "e1": (104, 26), "w1": (90, 44)]),
+                           side(["h": (100, 40), "n": (100, 54), "hp": (100, 96), "k1": (126, 96), "a1": (128, 134), "e1": (104, 26), "w1": (106, 2)]))
+    // Lying on a bench, upper arms still; forearms lower toward the forehead.
+    static let skull = (side(["h": (150, 80), "n": (136, 84), "hp": (86, 86), "k1": (60, 78), "a1": (56, 120), "e1": (132, 58), "w1": (132, 34)]),
+                        side(["h": (150, 80), "n": (136, 84), "hp": (86, 86), "k1": (60, 78), "a1": (56, 120), "e1": (132, 58), "w1": (152, 66)]))
+    static let facepull = (side(["h": (100, 18), "n": (100, 32), "hp": (100, 76), "k1": (100, 104), "a1": (100, 134), "e1": (122, 30), "w1": (146, 28)]),
+                           side(["h": (100, 18), "n": (100, 32), "hp": (100, 76), "k1": (100, 104), "a1": (100, 134), "e1": (84, 26), "w1": (100, 16)]))
+    static let seatrow = (side(["h": (86, 50), "n": (84, 64), "hp": (80, 108), "k1": (112, 98), "a1": (140, 110), "e1": (106, 72), "w1": (132, 80)]),
+                          side(["h": (82, 50), "n": (80, 64), "hp": (80, 108), "k1": (112, 98), "a1": (140, 110), "e1": (60, 80), "w1": (88, 84)]))
+    static let pushup = (side(["h": (152, 82), "n": (138, 88), "hp": (90, 110), "k1": (64, 122), "a1": (38, 134), "e1": (138, 111), "w1": (138, 134)]),
+                         side(["h": (154, 110), "n": (140, 116), "hp": (90, 124), "k1": (64, 130), "a1": (38, 134), "e1": (120, 126), "w1": (138, 134)]))
+    // Kneeling, ankles held: body leans forward from the knees.
+    static let nordic = (side(["h": (80, 38), "n": (80, 52), "hp": (80, 96), "k1": (80, 134), "a1": (44, 134), "e1": (86, 72), "w1": (96, 62)]),
+                         side(["h": (146, 66), "n": (136, 76), "hp": (106, 108), "k1": (80, 134), "a1": (44, 134), "e1": (146, 96), "w1": (160, 90)]))
+
     static func get(_ pattern: String) -> (a: Pose, b: Pose, bar: Bar) {
         switch pattern {
+        case "fly": return (fly.0, fly.1, .hands)
+        case "rearfly": return (fly.1, fly.0, .hands)
+        case "legext": return (legext.0, legext.1, .ankle)
+        case "seatcurl": return (legext.1, legext.0, .ankle)
+        case "legcurl": return (legcurl.0, legcurl.1, .ankle)
+        case "thrust": return (thrust.0, thrust.1, .dot)
+        case "shrug": return (shrug.0, shrug.1, .hands)
+        case "uprow": return (uprow.0, uprow.1, .line)
+        case "dip": return (dip.0, dip.1, .hands)
+        case "lunge": return (lunge.0, lunge.1, .hands)
+        case "overhead": return (overhead.0, overhead.1, .dot)
+        case "skull": return (skull.0, skull.1, .dot)
+        case "facepull": return (facepull.0, facepull.1, .dot)
+        case "seatrow": return (seatrow.0, seatrow.1, .dot)
+        case "pushup": return (pushup.0, pushup.1, .hands)
+        case "nordic": return (nordic.0, nordic.1, .hands)
         case "bench": return (bench.0, bench.1, .dot)
         case "squat": return (squat.0, squat.1, .dot)
         case "raise": return (raise.0, raise.1, .hands)

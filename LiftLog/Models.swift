@@ -8,6 +8,10 @@ import SwiftData
     var equipment: [String]
     /// equipment → factor; see Calibration.
     var calibration: [String: Double]
+    /// Your own machines: name → the equipment type it counts as (e.g. "Dual pulley cable" → "Cables").
+    var machines: [String: String] = [:]
+    var latitude: Double?
+    var longitude: Double?
 
     init(name: String, isBase: Bool = false, equipment: [String] = Equipment.all, calibration: [String: Double] = [:]) {
         self.name = name
@@ -16,7 +20,7 @@ import SwiftData
         self.calibration = calibration
     }
 
-    func has(_ e: String) -> Bool { e.isEmpty || equipment.contains(e) }
+    func has(_ e: String) -> Bool { e.isEmpty || equipment.contains(e) || machines[e] != nil || machines.values.contains(e) }
     func factor(_ e: String) -> Double? { isBase || Equipment.free.contains(e) ? nil : calibration[e] }
 }
 
@@ -31,6 +35,8 @@ import SwiftData
     var isCustom: Bool = false
     /// "Always use X instead": plans and new workouts use this exercise in its place.
     var replacedBy: String?
+    /// "Left" or "Right" when one side is weaker.
+    var weakSide: String?
 
     init(_ name: String, _ muscle: String, _ equipment: String, rest: Int, compound: Bool, pattern: String) {
         self.name = name
@@ -79,6 +85,8 @@ import SwiftData
     var gymName: String
     var planName: String?
     var feedbackGiven: [String] = []
+    /// Post-workout pump rating per muscle, 1–5.
+    var pump: [String: Int] = [:]
     @Relationship(deleteRule: .cascade, inverse: \WorkoutExercise.workout) var entries: [WorkoutExercise] = []
 
     init(name: String, gymName: String, planName: String?) {
@@ -90,6 +98,22 @@ import SwiftData
 
     var sortedEntries: [WorkoutExercise] { entries.sorted { $0.order < $1.order } }
     var allSets: [SetLog] { entries.flatMap(\.sets) }
+    /// The exercise you're on: the next superset partner, else the one you last logged, else the first with sets left.
+    var currentEntry: WorkoutExercise? {
+        let list = sortedEntries
+        func lastDone(_ e: WorkoutExercise) -> Date { e.sets.compactMap(\.doneAt).max() ?? .distantPast }
+        guard let last = list.max(by: { lastDone($0) < lastDone($1) }), lastDone(last) > .distantPast else {
+            return list.first { $0.currentSet != nil }
+        }
+        if last.superset != 0 {
+            let group = list.filter { $0.superset == last.superset }
+            if let i = group.firstIndex(where: { $0 === last }) {
+                for k in 1...group.count where group[(i + k) % group.count].currentSet != nil { return group[(i + k) % group.count] }
+            }
+        }
+        return last.currentSet != nil ? last : list.first { $0.currentSet != nil }
+    }
+    var minutes: Int { activeMinutes(allSets.compactMap(\.doneAt), start: start, end: end) }
     var doneSets: Int { allSets.filter(\.done).count }
     var totalSets: Int { allSets.filter { !$0.skipped }.count }
 }
@@ -103,6 +127,8 @@ import SwiftData
     var order: Int
     var hint: String = ""
     var swappedFrom: String?
+    /// Exercises sharing a non-zero group are a superset.
+    var superset: Int = 0
     var uid: String = UUID().uuidString
     @Relationship(deleteRule: .cascade, inverse: \SetLog.entry) var sets: [SetLog] = []
     var workout: Workout?
@@ -118,6 +144,7 @@ import SwiftData
 
     var sortedSets: [SetLog] { sets.sorted { $0.order < $1.order } }
     var currentSet: SetLog? { sortedSets.first { !$0.done && !$0.skipped } }
+    var isComplete: Bool { !sets.isEmpty && currentSet == nil }
 }
 
 enum SetKind: String, CaseIterable, Identifiable {
@@ -165,6 +192,8 @@ enum SetKind: String, CaseIterable, Identifiable {
     @Attribute(.externalStorage) var photo: Data?
     /// Front, Side, Back, Chest, Arms, Shoulders, Legs
     var tag: String = "Front"
+    /// Start time of the workout this photo belongs to, if any.
+    var workoutStart: Date?
 
     init(weight: Double?, photo: Data?, tag: String = "Front") {
         self.date = .now
@@ -218,6 +247,11 @@ enum Prefs {
     static let goalWeight = "goalWeight"
     static let onboarded = "onboarded"
     static let bodyFat = "bodyFat"
+    static let homeLat = "homeLat"
+    static let homeLon = "homeLon"
+    static let health = "healthSync"
+    static let mesoLength = "mesoLength"   // weeks per block incl. deload; 0 = off
+    static let mesoStart = "mesoStart"     // seconds since 1970
 }
 
 extension Array where Element == Gym {

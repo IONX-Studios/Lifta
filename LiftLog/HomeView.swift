@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 enum HomeSheet: String, Identifiable {
-    case checkIn, gym, goal
+    case checkIn, gym, goal, settings
     var id: String { rawValue }
 }
 
@@ -59,6 +59,9 @@ struct HomeView: View {
             }
             .navigationTitle(Date.now.formatted(.dateTime.weekday(.wide).month().day()))
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { sheet = .settings } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { sheet = .gym } label: { Label(gym?.name ?? "Gym", systemImage: "mappin.and.ellipse") }
                         .labelStyle(.titleAndIcon).buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote.weight(.semibold))
@@ -69,6 +72,7 @@ struct HomeView: View {
                 case .gym: GymSheet()
                 case .goal: GoalSheet()
                 case .checkIn: CheckInSheet()
+                case .settings: SettingsView()
                 }
             }
         }
@@ -180,6 +184,10 @@ struct HomeView: View {
         if let facts = Insights.facts(workouts: workouts, gyms: gyms, logs: logs, measures: measures) {
             r.append(Suggestion(icon: "sparkles", tint: .red, title: "Your progress summary is ready",
                                 detail: facts.prefix(2).joined(separator: " · ")) { tab = .progress })
+        }
+        if let last = finished.first, last.pump.isEmpty, let end = last.end, Date.now.timeIntervalSince(end) < 12 * 3600 {
+            r.append(Suggestion(icon: "drop.fill", tint: .pink, title: "How was the pump?",
+                                detail: "Rate \(last.name) and add today's weight and photos") { Router.shared.checkIn = true })
         }
         let lastWeigh = logs.first { $0.weight != nil }?.date
         if goal.tracksBody || lastWeigh != nil, daysSince(lastWeigh) >= 3 {
