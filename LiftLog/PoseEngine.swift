@@ -104,7 +104,8 @@ enum PoseEngine {
             (.leftAnkle, "left_foot_joint"), (.rightAnkle, "right_foot_joint")]
         var joints: [String: PoseScore.Joint] = [:]
         for (j, key) in names {
-            if let p = pts[j], p.confidence > 0.3 { joints[key] = (Double(p.location.x), Double(p.location.y), Double(p.confidence)) }
+            // Low threshold: an arm in front of the body is often detected with low confidence but in the right place.
+            if let p = pts[j], p.confidence > 0.15 { joints[key] = (Double(p.location.x), Double(p.location.y), Double(p.confidence)) }
         }
         return PoseScore.read(joints)
     }

@@ -627,9 +627,12 @@ enum PoseScore {
         }
         if wrists.contains(where: { $0.y > neckY + torso * 0.15 && abs($0.x - midX) < sw * 0.3 }) { return reject("hand over face") }
         // Turned three-quarters in a side triceps: one arm straight down, the other hand holding that wrist off to one side.
+        // (Often the back arm is hidden completely; that counts as the hands meeting behind you.)
         let elbowAngles = [angle(ls, le, lw), angle(rs, re, rw)].compactMap { $0 }
-        if wrists.count == 2, abs(wrists[0].x - wrists[1].x) < torso * 0.2, wrists.allSatisfy({ $0.y < neckY - torso * 0.5 }),
-           abs((wrists[0].x + wrists[1].x) / 2 - midX) > sw * 0.25, (elbowAngles.max() ?? 0) > 150 {
+        let oneArmHidden = (le != nil || lw != nil) != (re != nil || rw != nil)
+        let together = wrists.count == 2 ? abs(wrists[0].x - wrists[1].x) < torso * 0.2 : oneArmHidden
+        if !wrists.isEmpty, together, wrists.allSatisfy({ $0.y < neckY - torso * 0.5 }),
+           abs(wrists.map(\.x).reduce(0, +) / Double(wrists.count) - midX) > sw * 0.25, (elbowAngles.max() ?? 0) > 150 {
             return make("side-triceps", ["Side", "Triceps", "Shoulders", "Obliques"], 0.9)
         }
         // An arm reaching across the body (but not hands meeting in the middle).
@@ -641,8 +644,9 @@ enum PoseScore {
         }
         // Most muscular: fists together low in front, elbows out. A fist cut off by the frame edge still counts.
         if !wrists.isEmpty, wrists.allSatisfy({ abs($0.x - midX) < sw * 0.35 && $0.y < neckY - torso * 0.25 }),
-           let a = le, let b = re, wrists.allSatisfy({ abs(a.x - midX) > abs($0.x - midX) && abs(b.x - midX) > abs($0.x - midX) }),
-           (elbowAngles.min() ?? 180) < 165 {
+           le != nil || re != nil,
+           [le, re].compactMap({ $0 }).allSatisfy({ e in wrists.allSatisfy { abs(e.x - midX) > abs($0.x - midX) } }),
+           (elbowAngles.min() ?? 0) < 165 {
             return make("front-crab", ["Front", "Chest", "Shoulders", "Traps", "Triceps", "Forearms"], 0.9)
         }
         if let a = le, let b = re, let sl = ls, let sr = rs, abs(a.x - midX) > abs(sl.x - midX) * 1.15, abs(b.x - midX) > abs(sr.x - midX) * 1.15,
