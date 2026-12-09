@@ -624,8 +624,12 @@ struct PhysiquePose: Identifiable, Equatable {
     /// Poses to film for the muscles you trained: front relaxed, every pose showing one of them, then side and back. At most 6.
     static func plan(for muscles: [String]) -> [PhysiquePose] {
         let want = Set(muscles.map(PhotoTag.forMuscle))
+        // Poses showing the most of what you trained come first.
         let flexes = all.filter { p in p.id.contains("-") && (want.isEmpty || !want.isDisjoint(with: p.tags)) }
-        var out = [all[0]] + flexes.prefix(4)
+            .enumerated().sorted { (-want.intersection($0.element.tags).count, $0.offset) < (-want.intersection($1.element.tags).count, $1.offset) }
+            .prefix(4).map(\.element)
+        let chosen = Set(flexes.map(\.id))
+        var out = [all[0]] + all.filter { chosen.contains($0.id) }
         for id in ["side", "back"] where out.count < 6 { if let p = named(id) { out.append(p) } }
         return out
     }
