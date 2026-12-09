@@ -1,0 +1,9 @@
+*.xcodeproj/
+build/
+DerivedData/
+*.ipa
+Payload/
+.DS_Store
+LiftLog/Info.plist
+LiftLogWatch/Info.plist
+LiftLogWatch/LiftLogWatch.entitlements

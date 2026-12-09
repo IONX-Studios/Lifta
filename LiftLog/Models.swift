@@ -1,0 +1,198 @@
+import Foundation
+import SwiftData
+
+@Model final class Gym {
+    var name: String
+    var isBase: Bool
+    var lastUsed: Date?
+    var equipment: [String]
+    /// equipment → factor; see Calibration.
+    var calibration: [String: Double]
+
+    init(name: String, isBase: Bool = false, equipment: [String] = Equipment.all, calibration: [String: Double] = [:]) {
+        self.name = name
+        self.isBase = isBase
+        self.equipment = equipment
+        self.calibration = calibration
+    }
+
+    func has(_ e: String) -> Bool { e.isEmpty || equipment.contains(e) }
+    func factor(_ e: String) -> Double? { isBase || Equipment.free.contains(e) ? nil : calibration[e] }
+}
+
+@Model final class Exercise {
+    @Attribute(.unique) var name: String
+    var muscle: String
+    var equipment: String
+    var restSeconds: Int
+    var isCompound: Bool
+    var pattern: String
+
+    init(_ name: String, _ muscle: String, _ equipment: String, rest: Int, compound: Bool, pattern: String) {
+        self.name = name
+        self.muscle = muscle
+        self.equipment = equipment
+        self.restSeconds = rest
+        self.isCompound = compound
+        self.pattern = pattern
+    }
+}
+
+@Model final class Plan {
+    var name: String
+    var isCustom: Bool
+    var created: Date
+    @Relationship(deleteRule: .cascade, inverse: \PlanItem.plan) var items: [PlanItem] = []
+
+    init(name: String, isCustom: Bool) {
+        self.name = name
+        self.isCustom = isCustom
+        self.created = .now
+    }
+
+    var sortedItems: [PlanItem] { items.sorted { $0.order < $1.order } }
+}
+
+@Model final class PlanItem {
+    var exerciseName: String
+    var sets: Int
+    var order: Int
+    var weight: Double
+    var plan: Plan?
+
+    init(exerciseName: String, sets: Int, order: Int, weight: Double = 0) {
+        self.exerciseName = exerciseName
+        self.sets = sets
+        self.order = order
+        self.weight = weight
+    }
+}
+
+@Model final class Workout {
+    var name: String
+    var start: Date
+    var end: Date?
+    var gymName: String
+    var planName: String?
+    var feedbackGiven: [String] = []
+    @Relationship(deleteRule: .cascade, inverse: \WorkoutExercise.workout) var entries: [WorkoutExercise] = []
+
+    init(name: String, gymName: String, planName: String?) {
+        self.name = name
+        self.start = .now
+        self.gymName = gymName
+        self.planName = planName
+    }
+
+    var sortedEntries: [WorkoutExercise] { entries.sorted { $0.order < $1.order } }
+    var allSets: [SetLog] { entries.flatMap(\.sets) }
+    var doneSets: Int { allSets.filter(\.done).count }
+    var totalSets: Int { allSets.filter { !$0.skipped }.count }
+}
+
+@Model final class WorkoutExercise {
+    var exerciseName: String
+    var muscle: String
+    var equipment: String
+    var isCompound: Bool
+    var restSeconds: Int
+    var order: Int
+    var hint: String = ""
+    var uid: String = UUID().uuidString
+    @Relationship(deleteRule: .cascade, inverse: \SetLog.entry) var sets: [SetLog] = []
+    var workout: Workout?
+
+    init(_ ex: Exercise, order: Int) {
+        exerciseName = ex.name
+        muscle = ex.muscle
+        equipment = ex.equipment
+        isCompound = ex.isCompound
+        restSeconds = ex.restSeconds
+        self.order = order
+    }
+
+    var sortedSets: [SetLog] { sets.sorted { $0.order < $1.order } }
+    var currentSet: SetLog? { sortedSets.first { !$0.done && !$0.skipped } }
+}
+
+enum SetKind: String, CaseIterable, Identifiable {
+    case regular = "R", warmup = "W", drop = "D", myorep = "M"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .regular: return "Regular"
+        case .warmup: return "Warm-up"
+        case .drop: return "Drop set"
+        case .myorep: return "Myorep"
+        }
+    }
+}
+
+@Model final class SetLog {
+    var order: Int
+    var weight: Double
+    var reps: Int
+    var rir: Int
+    var kind: String = SetKind.regular.rawValue
+    var done: Bool = false
+    var skipped: Bool = false
+    var doneAt: Date?
+    /// Seconds rested before this set.
+    var restTaken: Int?
+    var prevText: String
+    var uid: String = UUID().uuidString
+    var entry: WorkoutExercise?
+
+    init(order: Int, weight: Double, reps: Int, rir: Int, prevText: String = "—") {
+        self.order = order
+        self.weight = weight
+        self.reps = reps
+        self.rir = rir
+        self.prevText = prevText
+    }
+
+    var isHard: Bool { done && kind != SetKind.warmup.rawValue }
+}
+
+@Model final class BodyLog {
+    var date: Date
+    var weight: Double?
+    @Attribute(.externalStorage) var photo: Data?
+
+    init(weight: Double?, photo: Data?) {
+        self.date = .now
+        self.weight = weight
+        self.photo = photo
+    }
+}
+
+@Model final class MuscleFeedback {
+    var date: Date
+    var muscle: String
+    var joint: Int
+    var sore: Int
+    var pump: Int
+    var volume: Int
+
+    init(muscle: String, joint: Int, sore: Int, pump: Int, volume: Int) {
+        self.date = .now
+        self.muscle = muscle
+        self.joint = joint
+        self.sore = sore
+        self.pump = pump
+        self.volume = volume
+    }
+}
+
+enum Prefs {
+    static let goal = "goal"
+    static let gym = "currentGym"
+    static let height = "height"
+    static let goalWeight = "goalWeight"
+    static let onboarded = "onboarded"
+}
+
+extension Array where Element == Gym {
+    func current(_ name: String) -> Gym? { first { $0.name == name } ?? first { $0.isBase } ?? first }
+    func named(_ name: String) -> Gym? { first { $0.name == name } }
+}
