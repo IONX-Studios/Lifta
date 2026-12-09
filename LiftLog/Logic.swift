@@ -208,7 +208,7 @@ enum Warmup {
         var out: [(weight: Double, reps: Int)] = barbell ? [(45, 10)] : []
         for (p, r) in steps {
             let w = max(floor, Calibration.roundTo5(work * p))
-            if w < work, w > (out.last?.weight ?? 0) { out.append((w, r)) }
+            if w < work && w > (out.last?.weight ?? 0) { out.append((w, r)) }
         }
         return out
     }

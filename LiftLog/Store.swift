@@ -84,7 +84,7 @@ struct Point: Identifiable {
         let lib = library(ctx)
         let items = (plan?.sortedItems ?? []).compactMap { i in resolve(i.exerciseName, lib).map { (ex: $0, item: i) } }
         let deload = isDeload
-        for i in Order.spread(items.map(\.ex.muscle)) {
+        for i in Order.spread(items.map { $0.ex.muscle }) {
             let (ex, item) = items[i]
             add(ex, sets: deload ? Meso.deloadSets(item.sets) : item.sets, planWeight: item.weight, to: w, gym: gym, goal: goal, ctx)
         }
