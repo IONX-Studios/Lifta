@@ -191,6 +191,15 @@ enum PoseEngine {
             if (frames[i].read?.flex ?? 0) < 0.6 && label.contains("-") { continue }
             if sc[i] > (best[label].map { sc[$0] } ?? 0) { best[label] = i }
         }
+        // A "relaxed" moment right next to a flex from the same side is just you settling into that flex.
+        for (label, i) in best where !label.contains("-") {
+            let view = label
+            let nearFlex = frames.indices.contains { k in
+                abs(frames[k].time - frames[i].time) < 1.5 && (frames[k].read?.label.hasPrefix(view + "-") ?? false)
+                    && frames[k].read?.isPose == true
+            }
+            if nearFlex { best[label] = nil }
+        }
         let want = Set(focus)
         return best.map { label, i in
             let tags = frames[i].read?.tags ?? []
