@@ -149,7 +149,8 @@ final class BackupTests: XCTestCase {
     }
 
     @MainActor func testExportThenRestoreAddsOnlyMissing() throws {
-        let a = try container().mainContext
+        let ca = try container() // keep containers alive; contexts don't retain them
+        let a = ca.mainContext
         let ex = Exercise("Test Press", "Chest", "Barbell", rest: 90, compound: true, pattern: "bench")
         a.insert(ex)
         let w = Workout(name: "Push", gymName: "Gym", planName: nil)
@@ -163,7 +164,8 @@ final class BackupTests: XCTestCase {
         try a.save()
         let url = try Backup.write(a)
 
-        let b = try container().mainContext
+        let cb = try container()
+        let b = cb.mainContext
         _ = try Backup.restore(url, b)
         _ = try Backup.restore(url, b) // second time adds nothing
         let ws = Store.all(Workout.self, b)
