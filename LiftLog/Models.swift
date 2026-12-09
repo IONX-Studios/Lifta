@@ -27,6 +27,10 @@ import SwiftData
     var restSeconds: Int
     var isCompound: Bool
     var pattern: String
+    var liked: Bool = false
+    var isCustom: Bool = false
+    /// "Always use X instead": plans and new workouts use this exercise in its place.
+    var replacedBy: String?
 
     init(_ name: String, _ muscle: String, _ equipment: String, rest: Int, compound: Bool, pattern: String) {
         self.name = name
@@ -98,6 +102,7 @@ import SwiftData
     var restSeconds: Int
     var order: Int
     var hint: String = ""
+    var swappedFrom: String?
     var uid: String = UUID().uuidString
     @Relationship(deleteRule: .cascade, inverse: \SetLog.entry) var sets: [SetLog] = []
     var workout: Workout?
@@ -158,12 +163,34 @@ enum SetKind: String, CaseIterable, Identifiable {
     var date: Date
     var weight: Double?
     @Attribute(.externalStorage) var photo: Data?
+    /// Front, Side, Back, Chest, Arms, Shoulders, Legs
+    var tag: String = "Front"
 
-    init(weight: Double?, photo: Data?) {
+    init(weight: Double?, photo: Data?, tag: String = "Front") {
         self.date = .now
         self.weight = weight
         self.photo = photo
+        self.tag = tag
     }
+}
+
+enum PhotoTag {
+    static let all = ["Front", "Side", "Back", "Chest", "Arms", "Shoulders", "Legs"]
+}
+
+/// Tape measurement in inches.
+@Model final class Measurement {
+    var date: Date
+    var name: String
+    var value: Double
+
+    init(name: String, value: Double, date: Date = .now) {
+        self.date = date
+        self.name = name
+        self.value = value
+    }
+
+    static let names = ["Shoulders", "Chest", "Arms", "Waist", "Thighs"]
 }
 
 @Model final class MuscleFeedback {
@@ -190,6 +217,7 @@ enum Prefs {
     static let height = "height"
     static let goalWeight = "goalWeight"
     static let onboarded = "onboarded"
+    static let bodyFat = "bodyFat"
 }
 
 extension Array where Element == Gym {

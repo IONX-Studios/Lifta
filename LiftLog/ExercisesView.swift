@@ -17,24 +17,45 @@ struct ExercisesView: View {
             List {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
-                        ForEach(["All"] + muscleOrder, id: \.self) { m in
-                            Button(m) { muscle = m }
-                                .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(m == muscle ? .blue : .gray)
+                        ForEach(["All", "Liked"] + muscleOrder, id: \.self) { m in
+                            Button { muscle = m } label: {
+                                Text(m).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                                    .foregroundStyle(m == muscle ? Color.white : Color.primary)
+                                    .background(m == muscle ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                            }
+                            .buttonStyle(.borderless)
                         }
                     }
                 }
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 Toggle("Only what \(gym?.name ?? "this gym") has", isOn: $onlyHere)
-                ForEach(muscleOrder.filter { muscle == "All" || $0 == muscle }, id: \.self) { m in
-                    let xs = all.filter { $0.muscle == m && matches($0) && (!onlyHere || gym?.has($0.equipment) != false) }
+                let swaps = all.filter { $0.replacedBy != nil }
+                if !swaps.isEmpty && muscle == "All" && query.isEmpty {
+                    Section("Your swaps") {
+                        ForEach(swaps) { ex in
+                            HStack {
+                                Text("\(ex.replacedBy ?? "")").bold() + Text(" instead of \(ex.name)").foregroundColor(.secondary)
+                                Spacer()
+                                Button("Undo") { ex.replacedBy = nil }.buttonStyle(.borderless)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                }
+                ForEach(muscleOrder.filter { muscle == "All" || muscle == "Liked" || $0 == muscle }, id: \.self) { m in
+                    let xs = all.filter { $0.muscle == m && matches($0) && (muscle != "Liked" || $0.liked) && (!onlyHere || gym?.has($0.equipment) != false) }
                     if !xs.isEmpty {
                         Section(m) {
                             ForEach(xs) { ex in
                                 NavigationLink { HowToView(exercise: ex) } label: {
                                     HStack {
                                         VStack(alignment: .leading) {
-                                            Text(ex.name)
-                                            Text("\(ex.equipment) · rest \(fmtTime(ex.restSeconds))").font(.caption).foregroundStyle(.secondary)
+                                            HStack(spacing: 4) {
+                                                if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.red) }
+                                                Text(ex.name)
+                                                if ex.isCustom { Text("Custom").font(.caption2.bold()).padding(.horizontal, 5).background(.quaternary, in: Capsule()) }
+                                            }
+                                            Text("\(ex.equipment.isEmpty ? "Bodyweight" : ex.equipment) · rest \(fmtTime(ex.restSeconds))").font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
                                         if let w = Store.currentWeight(ex, at: gym, gyms: gyms, ctx) {
@@ -43,6 +64,9 @@ struct ExercisesView: View {
                                     }
                                 }
                                 .opacity(gym?.has(ex.equipment) == false ? 0.4 : 1)
+                                .swipeActions(edge: .leading) {
+                                    Button { ex.liked.toggle() } label: { Label(ex.liked ? "Unlike" : "Like", systemImage: ex.liked ? "heart.slash" : "heart") }.tint(.red)
+                                }
                             }
                         }
                     }
@@ -66,6 +90,7 @@ struct ExercisePicker: View {
     @AppStorage(Prefs.gym) private var gymName = ""
     @State private var query = ""
     @State private var onlyHere = true
+    @State private var creating = false
 
     var body: some View {
         let gym = gyms.current(gymName)
@@ -74,13 +99,16 @@ struct ExercisePicker: View {
                 Toggle("Only what \(gym?.name ?? "this gym") has", isOn: $onlyHere)
                 ForEach(muscleOrder, id: \.self) { m in
                     let xs = all.filter { $0.muscle == m && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
-                        && (!onlyHere || gym?.has($0.equipment) != false) }
+                        && (!onlyHere || gym?.has($0.equipment) != false) }.sorted { $0.liked && !$1.liked }
                     if !xs.isEmpty {
                         Section(m) {
                             ForEach(xs) { ex in
                                 Button { onPick(ex); dismiss() } label: {
                                     VStack(alignment: .leading) {
-                                        Text(ex.name).foregroundStyle(.primary)
+                                        HStack(spacing: 4) {
+                                            if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.red) }
+                                            Text(ex.name).foregroundStyle(.primary)
+                                        }
                                         Text(ex.equipment).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -91,7 +119,11 @@ struct ExercisePicker: View {
             }
             .searchable(text: $query)
             .navigationTitle("Add exercise")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { Button { creating = true } label: { Label("New exercise", systemImage: "plus") } }
+            }
+            .sheet(isPresented: $creating) { NewExerciseSheet() }
         }
     }
 }
@@ -110,7 +142,7 @@ struct NewExerciseSheet: View {
             Form {
                 TextField("Name", text: $name)
                 Picker("Muscle", selection: $muscle) { ForEach(muscleOrder, id: \.self) { Text($0) } }
-                Picker("Equipment", selection: $equipment) { ForEach(Equipment.all, id: \.self) { Text($0) } }
+                Picker("Equipment", selection: $equipment) { ForEach([""] + Equipment.all, id: \.self) { Text($0.isEmpty ? "Bodyweight" : $0) } }
                 Toggle("Compound lift", isOn: $compound)
                 Stepper("Rest \(fmtTime(rest))", value: $rest, in: 30...300, step: 15)
             }
@@ -121,7 +153,10 @@ struct NewExerciseSheet: View {
                     Button("Save") {
                         let pattern = ["Chest": "bench", "Back": "pull", "Shoulders": "raise", "Quads": "squat",
                                        "Hamstrings": "hinge", "Triceps": "push", "Biceps": "curl"][muscle] ?? "curl"
-                        ctx.insert(Exercise(name.trimmingCharacters(in: .whitespaces), muscle, equipment, rest: rest, compound: compound, pattern: pattern))
+                        let ex = Exercise(name.trimmingCharacters(in: .whitespaces), muscle, equipment, rest: rest, compound: compound, pattern: pattern)
+                        ex.isCustom = true
+                        ex.liked = true
+                        ctx.insert(ex)
                         try? ctx.save()
                         dismiss()
                     }
@@ -133,7 +168,8 @@ struct NewExerciseSheet: View {
 }
 
 struct HowToView: View {
-    let exercise: Exercise
+    @Bindable var exercise: Exercise
+    var onSwap: (() -> Void)? = nil
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Gym.name) private var gyms: [Gym]
 
@@ -145,10 +181,27 @@ struct HowToView: View {
                     MuscleTag(muscle: exercise.muscle)
                     Figure(pattern: exercise.pattern).frame(height: 200)
                 }
+                if let onSwap {
+                    Button(action: onSwap) { Label("Swap for a different exercise", systemImage: "arrow.left.arrow.right") }
+                }
+            }
+            let recent = Store.entries(exercise.name, ctx).filter { $0.workout?.end != nil && $0.sets.contains(where: \.isHard) }
+                .sorted { ($0.workout?.start ?? .distantPast) > ($1.workout?.start ?? .distantPast) }.prefix(5)
+            if !recent.isEmpty {
+                Section("Recent sessions") {
+                    ForEach(Array(recent)) { e in
+                        HStack {
+                            Text(e.workout?.start.formatted(date: .abbreviated, time: .omitted) ?? "")
+                            Spacer()
+                            Text(e.sortedSets.filter(\.isHard).map { "\(fmtWeight($0.weight))×\($0.reps)" }.joined(separator: ", "))
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             Section("Setup") {
                 ForEach(Array(text.setup.enumerated()), id: \.offset) { i, t in
-                    Label { Text(t) } icon: { Text("\(i + 1)").bold().foregroundStyle(.blue) }
+                    Label { Text(t) } icon: { Text("\(i + 1)").bold().foregroundStyle(.red) }
                 }
             }
             Section("Cues") {
@@ -168,6 +221,69 @@ struct HowToView: View {
         }
         .navigationTitle(exercise.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { exercise.liked.toggle() } label: { Image(systemName: exercise.liked ? "heart.fill" : "heart") }
+                    .tint(.red).accessibilityLabel(exercise.liked ? "Unlike" : "Like")
+            }
+        }
+    }
+}
+
+/// Pick a replacement for an exercise mid-workout. Liked ones first.
+struct SwapSheet: View {
+    let entry: WorkoutExercise
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Exercise.name) private var all: [Exercise]
+    @Query private var gyms: [Gym]
+    @AppStorage(Prefs.gym) private var gymName = ""
+    @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
+    @State private var always = false
+
+    var body: some View {
+        let gym = gyms.current(gymName)
+        let alts = all.filter { $0.muscle == entry.muscle && $0.name != entry.exerciseName && gym?.has($0.equipment) != false }
+            .sorted { $0.liked && !$1.liked }
+        NavigationStack {
+            List {
+                Section {
+                    Toggle(isOn: $always) {
+                        VStack(alignment: .leading) {
+                            Text("Always use the new one")
+                            Text("Plans will use it instead of \(entry.exerciseName) from now on").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.red)
+                }
+                Section("\(entry.muscle) at \(gym?.name ?? "your gym")") {
+                    ForEach(alts) { ex in
+                        HStack {
+                            Button {
+                                Store.swap(entry, to: ex, always: always, gym: gym, goal: Goal(rawValue: goalRaw) ?? .hypertrophy, ctx)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading) {
+                                    Text(ex.name).foregroundStyle(.primary)
+                                    Text(Store.currentWeight(ex, at: gym, gyms: gyms, ctx).map { "Last \($0)" } ?? (ex.equipment.isEmpty ? "Bodyweight" : ex.equipment))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            Button { ex.liked.toggle() } label: {
+                                Image(systemName: ex.liked ? "heart.fill" : "heart").foregroundStyle(.red).frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.borderless).accessibilityLabel(ex.liked ? "Unlike" : "Like")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Swap \(entry.exerciseName)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
     }
 }
 
@@ -224,9 +340,9 @@ struct Figure: View {
                 for (a, b) in Poses.limbs { line(pt(a), pt(b), 6, .white) }
                 dot(pt("h"), 9, .white)
                 switch poses.bar {
-                case .dot: dot(pt("w1"), 7, .blue)
-                case .line: line(pt("w1"), pt("w2"), 5, .blue)
-                case .hands: dot(pt("w1"), 6, .blue); dot(pt("w2"), 6, .blue)
+                case .dot: dot(pt("w1"), 7, .red)
+                case .line: line(pt("w1"), pt("w2"), 5, .red)
+                case .hands: dot(pt("w1"), 6, .red); dot(pt("w2"), 6, .red)
                 }
             }
         }

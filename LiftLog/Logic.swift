@@ -23,6 +23,24 @@ enum Goal: String, CaseIterable, Identifiable {
         }
     }
 
+    var icon: String {
+        switch self {
+        case .hypertrophy: return "figure.strengthtraining.traditional"
+        case .strength: return "scalemass.fill"
+        case .recomp: return "flame.fill"
+        case .fitness: return "heart.fill"
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .hypertrophy: return "More size. 6–15 reps, close to failure."
+        case .strength: return "Heavier top sets. 3–6 reps, longer rest."
+        case .recomp: return "Lift for size while tracking weight, measurements and photos."
+        case .fitness: return "Balanced training, moderate reps, steady progress."
+        }
+    }
+
     var targetRIR: Int { self == .strength || self == .fitness ? 2 : 1 }
     /// Hard sets per muscle per week.
     var weeklySets: Int {

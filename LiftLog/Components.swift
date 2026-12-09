@@ -77,7 +77,7 @@ struct RestRing: View {
         ZStack {
             Circle().stroke(Color(.tertiarySystemFill), lineWidth: lineWidth)
             Circle().trim(from: 0, to: min(Double(elapsed) / Double(max(target, 1)), 1))
-                .stroke(over ? Color.orange : Color.blue, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(over ? Color.orange : Color.red, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
     }
@@ -112,3 +112,18 @@ struct RestBar: View {
 }
 
 struct MuscleID: Identifiable { let id: String }
+
+extension View {
+    /// Number pads have no return key; add a Done button above the keyboard.
+    func keyboardDone() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                .bold()
+            }
+        }
+    }
+}

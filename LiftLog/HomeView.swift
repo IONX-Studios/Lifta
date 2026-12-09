@@ -22,6 +22,7 @@ struct HomeView: View {
     @Query(sort: \Plan.created) private var plans: [Plan]
     @Query(sort: \BodyLog.date, order: .reverse) private var logs: [BodyLog]
     @Query(sort: \Gym.name) private var gyms: [Gym]
+    @Query private var measures: [Measurement]
     @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
     @AppStorage(Prefs.gym) private var gymName = ""
     @AppStorage(Prefs.goalWeight) private var goalWeight = 0.0
@@ -44,9 +45,11 @@ struct HomeView: View {
                         SectionHeader(title: "For you").padding(.top, 8)
                         suggestionList
                     }
-                    SectionHeader(title: "This week", action: ("History", { tab = .progress })).padding(.top, 8)
-                    WeekCard(workouts: finished)
-                    if goal.tracksBody {
+                    if !finished.isEmpty {
+                        SectionHeader(title: "This week", action: ("History", { tab = .progress })).padding(.top, 8)
+                        WeekCard(workouts: finished)
+                    }
+                    if goal.tracksBody && logs.contains(where: { $0.weight != nil }) {
                         SectionHeader(title: "Goal", action: ("Edit", { sheet = .goal })).padding(.top, 8)
                         goalCard
                     }
@@ -83,8 +86,11 @@ struct HomeView: View {
                 Text("NEXT UP").font(.caption.bold()).opacity(0.7)
                 Text(p.name).font(.title.bold())
                 Text("\(p.items.count) exercises · \(p.items.reduce(0) { $0 + $1.sets }) sets · \(goal.title)").font(.subheadline).opacity(0.85)
-                Text(p.sortedItems.prefix(4).map { "\($0.exerciseName.components(separatedBy: " ").last ?? "") \($0.weight > 0 ? fmtWeight($0.weight) : "–")" }
-                    .joined(separator: " · ")).font(.caption).opacity(0.85)
+                let weighted = p.sortedItems.filter { $0.weight > 0 }.prefix(4)
+                if !weighted.isEmpty {
+                    Text(weighted.map { "\($0.exerciseName.components(separatedBy: " ").last ?? "") \(fmtWeight($0.weight))" }
+                        .joined(separator: " · ")).font(.caption).opacity(0.85)
+                }
                 HStack {
                     Button { start(p) } label: { Label("Start", systemImage: "play.fill").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
@@ -99,7 +105,7 @@ struct HomeView: View {
         .foregroundStyle(.white)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [Color(red: 0.04, green: 0.24, blue: 0.48), Color(red: 0.04, green: 0.12, blue: 0.24)],
+        .background(LinearGradient(colors: [Color(red: 0.42, green: 0.08, blue: 0.07), Color(red: 0.14, green: 0.05, blue: 0.05)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
     }
 
@@ -115,8 +121,8 @@ struct HomeView: View {
     private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             VStack(spacing: 6) {
-                Image(systemName: icon).font(.headline).foregroundStyle(.blue)
-                    .frame(width: 36, height: 36).background(Color.blue.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                Image(systemName: icon).font(.headline).foregroundStyle(.red)
+                    .frame(width: 36, height: 36).background(Color.red.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
                 Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.primary)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -171,6 +177,10 @@ struct HomeView: View {
     /// Deterministic nudges from your own data.
     private var suggestions: [Suggestion] {
         var r: [Suggestion] = []
+        if let facts = Insights.facts(workouts: workouts, gyms: gyms, logs: logs, measures: measures) {
+            r.append(Suggestion(icon: "sparkles", tint: .red, title: "Your progress summary is ready",
+                                detail: facts.prefix(2).joined(separator: " · ")) { tab = .progress })
+        }
         let lastWeigh = logs.first { $0.weight != nil }?.date
         if goal.tracksBody || lastWeigh != nil, daysSince(lastWeigh) >= 3 {
             r.append(Suggestion(icon: "scalemass", tint: .green, title: "Log your weight",
@@ -182,7 +192,7 @@ struct HomeView: View {
                                 detail: lastPhoto == nil ? "Take a starting photo" : "\(daysSince(lastPhoto)) days since the last one") { sheet = .checkIn })
         }
         if active == nil, let p = nextPlan, let item = p.sortedItems.first, let s = Store.lastSession(item.exerciseName, ctx)?.sets.first {
-            r.append(Suggestion(icon: "arrow.up", tint: .blue, title: "\(item.exerciseName): beat \(fmtWeight(s.weight)) × \(s.reps)",
+            r.append(Suggestion(icon: "arrow.up", tint: .red, title: "\(item.exerciseName): beat \(fmtWeight(s.weight)) × \(s.reps)",
                                 detail: "Last time at RIR \(s.rir) · starts \(p.name)") { start(p) })
         }
         let weekly = Store.weeklySets(finished)
@@ -223,8 +233,8 @@ struct WeekCard: View {
                         Text(d.formatted(.dateTime.weekday(.narrow))).font(.caption2).foregroundStyle(.secondary)
                         Text(d.formatted(.dateTime.day())).font(.footnote.weight(.semibold))
                             .frame(width: 30, height: 30)
-                            .background(trained.contains(d) ? Color.blue : Color(.tertiarySystemFill), in: Circle())
-                            .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.blue : .clear, lineWidth: 2).padding(-3))
+                            .background(trained.contains(d) ? Color.red : Color(.tertiarySystemFill), in: Circle())
+                            .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.red : .clear, lineWidth: 2).padding(-3))
                     }
                     .frame(maxWidth: .infinity)
                 }

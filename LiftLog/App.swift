@@ -10,12 +10,13 @@ struct LiftLogApp: App {
     init() {
         do {
             container = try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self,
-                                           WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self)
+                                           WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self)
         } catch {
             fatalError("Could not open the LiftLog database: \(error)")
         }
         Seed.ifNeeded(container.mainContext)
         PhoneSync.shared.start(container: container, timer: timer)
+        UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
@@ -26,6 +27,15 @@ struct LiftLogApp: App {
                 .preferredColorScheme(.dark)
         }
         .modelContainer(container)
+    }
+}
+
+/// Show the rest-timer banner even while LiftLog is open.
+final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationDelegate()
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 }
 
@@ -52,7 +62,7 @@ struct RootView: View {
             ExercisesView().tabItem { Label("Exercises", systemImage: "list.bullet") }.tag(Tab.exercises)
             ProgressTab().tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }.tag(Tab.progress)
         }
-        .tint(.blue)
+        .tint(.red)
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { _ in })) { OnboardingView() }
         .onChange(of: syncKey, initial: true) { PhoneSync.shared.push(active.first) }
     }

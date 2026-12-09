@@ -53,7 +53,8 @@ struct WorkoutView: View {
     @State private var finishing = false
     @State private var gymSheet = false
     @State private var feedback: MuscleID?
-    @State private var howTo: Exercise?
+    @State private var detail: WorkoutExercise?
+    @State private var swapping: WorkoutExercise?
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
 
@@ -62,6 +63,10 @@ struct WorkoutView: View {
             ForEach(workout.sortedEntries) { e in
                 Section {
                     header(e)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove", systemImage: "trash") }
+                            Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
+                        }
                     HStack(spacing: 6) {
                         Text("SET").frame(width: 34)
                         Text("PREV").frame(maxWidth: .infinity)
@@ -90,6 +95,7 @@ struct WorkoutView: View {
         }
         .listSectionSpacing(14)
         .scrollDismissesKeyboard(.interactively)
+        .keyboardDone()
         .navigationTitle(workout.name)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -111,27 +117,50 @@ struct WorkoutView: View {
         .sheet(isPresented: $finishing) { FinishSheet(workout: workout) }
         .sheet(isPresented: $gymSheet) { GymSheet() }
         .sheet(item: $feedback) { m in FeedbackSheet(muscle: m.id, workout: workout) }
-        .sheet(item: $howTo) { ex in NavigationStack { HowToView(exercise: ex) } }
+        .sheet(item: $detail) { e in
+            if let ex = Store.library(ctx)[e.exerciseName] {
+                NavigationStack {
+                    HowToView(exercise: ex, onSwap: { detail = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { swapping = e } })
+                }
+            }
+        }
+        .sheet(item: $swapping) { e in SwapSheet(entry: e) }
         .onChange(of: gymName) { _, new in workout.gymName = new }
     }
 
     private func header(_ e: WorkoutExercise) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    MuscleTag(muscle: e.muscle)
-                    Text(e.exerciseName).font(.headline)
-                    let r = goal.reps(compound: e.isCompound)
-                    Text("\(e.equipment) · \(r.lowerBound)–\(r.upperBound) reps · RIR \(goal.targetRIR)").font(.caption).foregroundStyle(.secondary)
+                Button { detail = e } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        MuscleTag(muscle: e.muscle)
+                        HStack(spacing: 4) {
+                            Text(e.exerciseName).font(.headline).foregroundStyle(.primary)
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                        }
+                        let r = goal.reps(compound: e.isCompound)
+                        Text("\(e.equipment.isEmpty ? "Bodyweight" : e.equipment) · \(r.lowerBound)–\(r.upperBound) reps · RIR \(goal.targetRIR)"
+                             + (e.swappedFrom.map { " · swapped from \($0)" } ?? ""))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                Spacer()
-                Button { howTo = Store.library(ctx)[e.exerciseName] } label: { Image(systemName: "questionmark.circle") }
-                    .buttonStyle(.borderless).font(.title3)
+                .buttonStyle(.borderless)
+                Menu {
+                    Button { swapping = e } label: { Label("Swap exercise", systemImage: "arrow.left.arrow.right") }
+                    Button { detail = e } label: { Label("How-to & history", systemImage: "info.circle") }
+                    Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus") }
+                    Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove exercise", systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Exercise options")
             }
             if !e.hint.isEmpty {
-                Label(e.hint, systemImage: "arrow.up").font(.caption).foregroundStyle(.blue)
+                Label(e.hint, systemImage: "arrow.up").font(.caption).foregroundStyle(.red)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.red.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
             }
         }
     }
@@ -170,7 +199,7 @@ struct SetRow: View {
             TextField("rir", value: $set.rir, format: .number).keyboardType(.numberPad).cell(40)
             Button(action: onLog) {
                 Image(systemName: set.done ? "checkmark.circle.fill" : "circle").font(.title2)
-                    .foregroundStyle(set.done ? Color.blue : Color.secondary)
+                    .foregroundStyle(set.done ? Color.red : Color.secondary)
             }
             .buttonStyle(.borderless).frame(width: 36)
             .accessibilityLabel(set.done ? "Logged" : "Log set")
@@ -228,8 +257,8 @@ struct FocusView: View {
                 ForEach(Array(e.sortedSets.enumerated()), id: \.element.id) { i, s in
                     Text(s.done ? "✓" : "\(i + 1)").font(.footnote.weight(.semibold))
                         .frame(width: 30, height: 30)
-                        .background(s.done ? Color.blue : Color(.tertiarySystemFill), in: Circle())
-                        .overlay(Circle().stroke(s.id == e.currentSet?.id ? Color.blue : .clear, lineWidth: 2).padding(-3))
+                        .background(s.done ? Color.red : Color(.tertiarySystemFill), in: Circle())
+                        .overlay(Circle().stroke(s.id == e.currentSet?.id ? Color.red : .clear, lineWidth: 2).padding(-3))
                 }
             }
 

@@ -19,11 +19,12 @@ struct EquipmentGrid: View {
                     .frame(maxWidth: .infinity, minHeight: 70)
                     .foregroundStyle(on ? Color.primary : Color.secondary)
                     .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Color.blue : .clear, lineWidth: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Color.red : .clear, lineWidth: 2))
                     .overlay(alignment: .topTrailing) {
-                        if on { Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(.blue).padding(5) }
+                        if on { Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(.red).padding(5) }
                     }
                 }
+                .buttonStyle(.plain) // each tile is its own tap target inside a List row
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -46,7 +47,7 @@ struct GymSheet: View {
                     ForEach(gyms) { g in
                         Button { gymName = g.name } label: {
                             HStack {
-                                Image(systemName: gyms.current(gymName) === g ? "largecircle.fill.circle" : "circle").foregroundStyle(.blue)
+                                Image(systemName: gyms.current(gymName) === g ? "largecircle.fill.circle" : "circle").foregroundStyle(.red)
                                 VStack(alignment: .leading) {
                                     Text(g.name + (g.isBase ? " · home base" : "")).foregroundStyle(.primary)
                                     Text("Last used \(g.lastUsed?.formatted(date: .abbreviated, time: .omitted) ?? "never") · \(g.equipment.count) equipment")
@@ -108,7 +109,7 @@ struct GymSheet: View {
                     }
                     .swipeActions {
                         if let est = Store.estimateFactor(m, gym: g, workouts: workouts, gyms: gyms) {
-                            Button("Use \(Int(est * 100))%") { g.calibration[m] = est }.tint(.blue)
+                            Button("Use \(Int(est * 100))%") { g.calibration[m] = est }.tint(.red)
                         }
                     }
                 }
@@ -130,7 +131,7 @@ struct GoalForm: View {
             ForEach(Goal.allCases) { g in
                 Button { goalRaw = g.rawValue } label: {
                     HStack {
-                        Image(systemName: goalRaw == g.rawValue ? "largecircle.fill.circle" : "circle").foregroundStyle(.blue)
+                        Image(systemName: goalRaw == g.rawValue ? "largecircle.fill.circle" : "circle").foregroundStyle(.red)
                         VStack(alignment: .leading) {
                             Text(g.title).foregroundStyle(.primary)
                             let c = g.reps(compound: true), i = g.reps(compound: false)
@@ -175,7 +176,9 @@ struct CheckInSheet: View {
     @State private var weight: Double?
     @State private var item: PhotosPickerItem?
     @State private var photo: Data?
+    @State private var tag = "Front"
     @State private var camera = false
+    @State private var measures: [String: Double] = [:]
 
     var body: some View {
         NavigationStack {
@@ -193,24 +196,36 @@ struct CheckInSheet: View {
                     if let photo, let img = UIImage(data: photo) {
                         Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 240).frame(maxWidth: .infinity)
                     }
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button { camera = true } label: { Label("Take photo", systemImage: "camera") }
-                    }
+                    Picker("Body part", selection: $tag) { ForEach(PhotoTag.all, id: \.self) { Text($0) } }
+                    Button { camera = true } label: { Label("Open camera", systemImage: "camera") }
                     PhotosPicker(selection: $item, matching: .images) { Label("Upload from library", systemImage: "photo") }
                 } header: { Text("Progress photo") } footer: {
                     Text("Same spot, same light, same time of day makes the comparison fair.")
                 }
+                Section {
+                    ForEach(Measurement.names, id: \.self) { n in
+                        HStack {
+                            Text(n)
+                            Spacer()
+                            TextField("—", value: Binding(get: { measures[n] }, set: { measures[n] = $0 }), format: .number)
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                            Text("in").foregroundStyle(.secondary)
+                        }
+                    }
+                } header: { Text("Measurements (optional)") }
             }
+            .keyboardDone()
             .navigationTitle("Check-in")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Later") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        ctx.insert(BodyLog(weight: weight, photo: photo))
+                        ctx.insert(BodyLog(weight: weight, photo: photo, tag: tag))
+                        for (n, v) in measures { ctx.insert(Measurement(name: n, value: v)) }
                         try? ctx.save()
                         dismiss()
                     }
-                    .disabled(weight == nil && photo == nil)
+                    .disabled(weight == nil && photo == nil && measures.isEmpty)
                 }
             }
             .onAppear { weight = logs.first(where: { $0.weight != nil })?.weight }
@@ -218,33 +233,9 @@ struct CheckInSheet: View {
                 Task { if let d = try? await new?.loadTransferable(type: Data.self) { photo = UIImage(data: d)?.jpegData(compressionQuality: 0.7) } }
             }
             .fullScreenCover(isPresented: $camera) {
-                CameraPicker(isPresented: $camera) { photo = $0.jpegData(compressionQuality: 0.7) }.ignoresSafeArea()
+                CameraView(tag: tag) { data, t in photo = data; tag = t }
             }
         }
-    }
-}
-
-struct CameraPicker: UIViewControllerRepresentable {
-    @Binding var isPresented: Bool
-    var onImage: (UIImage) -> Void
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let p = UIImagePickerController()
-        p.sourceType = .camera
-        p.delegate = context.coordinator
-        return p
-    }
-    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: CameraPicker
-        init(_ p: CameraPicker) { parent = p }
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let img = info[.originalImage] as? UIImage { parent.onImage(img) }
-            parent.isPresented = false
-        }
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.isPresented = false }
     }
 }
 
@@ -278,7 +269,7 @@ struct FeedbackSheet: View {
                                         Text(qs[qi].2[oi]).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .foregroundStyle(answers[qi] == oi ? Color.white : Color.primary)
-                                            .background(answers[qi] == oi ? Color.blue : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                                            .background(answers[qi] == oi ? Color.red : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
                                     }
                                 }
                             }
@@ -358,53 +349,5 @@ struct FinishSheet: View {
         c.body = "Log your weight and a progress photo."
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "checkin", content: c,
                                                                      trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)))
-    }
-}
-
-struct OnboardingView: View {
-    @Environment(\.modelContext) private var ctx
-    @Query private var gyms: [Gym]
-    @AppStorage(Prefs.onboarded) private var onboarded = false
-    @AppStorage(Prefs.gym) private var gymName = ""
-    @State private var step = 0
-    @State private var name = ""
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if step == 0 {
-                    GoalForm()
-                } else if let g = gyms.first(where: \.isBase) {
-                    Section("Gym name") { TextField("e.g. Iron Temple", text: $name) }
-                    Section {
-                        EquipmentGrid(gym: g).listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-                    } header: {
-                        HStack {
-                            Text("What it has")
-                            Spacer()
-                            Button(g.equipment.count == Equipment.all.count ? "Clear all" : "Select all") {
-                                g.equipment = g.equipment.count == Equipment.all.count ? [] : Equipment.all
-                            }
-                            .textCase(nil)
-                        }
-                    } footer: { Text("Add more gyms later. Each one remembers its equipment.") }
-                }
-            }
-            .navigationTitle(step == 0 ? "What's your goal?" : "Your gym")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(step == 0 ? "Next" : "Done") {
-                        if step == 0 { step = 1; return }
-                        if let g = gyms.first(where: \.isBase) {
-                            let n = name.trimmingCharacters(in: .whitespaces)
-                            if !n.isEmpty { g.name = n }
-                            gymName = g.name
-                        }
-                        try? ctx.save()
-                        onboarded = true
-                    }
-                }
-            }
-        }
     }
 }

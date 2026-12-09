@@ -7,6 +7,7 @@ struct PlansView: View {
     @Query(sort: \Plan.created) private var plans: [Plan]
     @Query(filter: #Predicate<Workout> { $0.end == nil }) private var active: [Workout]
     @Query private var gyms: [Gym]
+    @Query private var exercises: [Exercise]
     @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
     @AppStorage(Prefs.gym) private var gymName = ""
     @State private var showTemplates = false
@@ -53,11 +54,15 @@ struct PlansView: View {
                         Store.startWorkout(plan: p, gym: gyms.current(gymName), goal: goal, ctx)
                         tab = .workout
                     }
-                    .buttonStyle(.borderedProminent).controlSize(.small).disabled(!active.isEmpty)
+                    .buttonStyle(.borderless).fontWeight(.semibold).disabled(!active.isEmpty)
                 }
                 ForEach(p.sortedItems) { item in
                     HStack {
-                        Text(item.exerciseName).font(.subheadline)
+                        if let to = exercises.first(where: { $0.name == item.exerciseName })?.replacedBy {
+                            (Text(to) + Text(" · instead of \(item.exerciseName)").foregroundColor(.secondary)).font(.subheadline)
+                        } else {
+                            Text(item.exerciseName).font(.subheadline)
+                        }
                         Spacer()
                         Text("\(item.sets) sets").font(.caption).foregroundStyle(.secondary)
                         Text(item.weight > 0 ? "\(fmtWeight(item.weight)) lbs" : "—").font(.subheadline.weight(.semibold).monospacedDigit())

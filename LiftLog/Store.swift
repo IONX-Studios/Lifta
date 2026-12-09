@@ -83,10 +83,43 @@ struct Point: Identifiable {
         gym?.lastUsed = .now
         let lib = library(ctx)
         for item in plan?.sortedItems ?? [] {
-            if let ex = lib[item.exerciseName] { add(ex, sets: item.sets, planWeight: item.weight, to: w, gym: gym, goal: goal, ctx) }
+            if let ex = resolve(item.exerciseName, lib) { add(ex, sets: item.sets, planWeight: item.weight, to: w, gym: gym, goal: goal, ctx) }
         }
         try? ctx.save()
         return w
+    }
+
+    /// The exercise to actually do, following a saved "always use instead" swap.
+    static func resolve(_ name: String, _ lib: [String: Exercise]) -> Exercise? {
+        guard let ex = lib[name] else { return nil }
+        if let r = ex.replacedBy, let to = lib[r] { return to }
+        return ex
+    }
+
+    /// Replace an exercise mid-workout. Logged sets stay; the rest are refilled for the new exercise.
+    static func swap(_ e: WorkoutExercise, to ex: Exercise, always: Bool, gym: Gym?, goal: Goal, _ ctx: ModelContext) {
+        let old = e.exerciseName
+        if always, let from = library(ctx)[old] {
+            from.replacedBy = ex.name
+            if ex.replacedBy == old { ex.replacedBy = nil }
+        }
+        let pending = e.sets.filter { !$0.done }
+        let next = (e.sets.filter(\.done).map(\.order).max() ?? -1) + 1
+        for s in pending { e.sets.removeAll { $0 === s }; ctx.delete(s) }
+        e.exerciseName = ex.name
+        e.muscle = ex.muscle
+        e.equipment = ex.equipment
+        e.isCompound = ex.isCompound
+        e.restSeconds = ex.restSeconds
+        e.swappedFrom = old
+        prefill(e, count: max(1, pending.count), planWeight: 0, gym: gym, goal: goal, startOrder: next, ctx)
+        try? ctx.save()
+    }
+
+    static func remove(_ e: WorkoutExercise, _ ctx: ModelContext) {
+        e.workout?.entries.removeAll { $0 === e }
+        ctx.delete(e)
+        try? ctx.save()
     }
 
     static func add(_ ex: Exercise, sets: Int = 3, planWeight: Double = 0, to w: Workout, gym: Gym?, goal: Goal, _ ctx: ModelContext) {
@@ -97,7 +130,7 @@ struct Point: Identifiable {
     }
 
     /// Fill sets from last session (adjusted for gym + progression) or from the plan.
-    static func prefill(_ e: WorkoutExercise, count: Int, planWeight: Double, gym: Gym?, goal: Goal, _ ctx: ModelContext) {
+    static func prefill(_ e: WorkoutExercise, count: Int, planWeight: Double, gym: Gym?, goal: Goal, startOrder: Int = 0, _ ctx: ModelContext) {
         let range = goal.reps(compound: e.isCompound)
         let inc = Progression.increment(equipment: e.equipment, compound: e.isCompound)
         var made: [SetLog] = []
@@ -109,13 +142,13 @@ struct Point: Identifiable {
                 let w = sameGym ? s.weight
                     : Calibration.fromBase(Calibration.toBase(s.weight, factor: gyms.named(last.gym)?.factor(e.equipment)), factor: gym?.factor(e.equipment))
                 let n = Progression.next(after: SetTarget(weight: w, reps: s.reps, rir: s.rir), range: range, targetRIR: goal.targetRIR, increment: inc)
-                made.append(SetLog(order: i, weight: n.weight, reps: n.reps, rir: n.rir, prevText: "\(fmtWeight(s.weight))×\(s.reps)"))
+                made.append(SetLog(order: startOrder + i, weight: n.weight, reps: n.reps, rir: n.rir, prevText: "\(fmtWeight(s.weight))×\(s.reps)"))
             }
             let f = last.sets[0]
             e.hint = "Try \(fmtWeight(made[0].weight)) lbs × \(made[0].reps) — last time \(fmtWeight(f.weight)) × \(f.reps) at RIR \(f.rir)"
                 + (sameGym ? "" : " at \(last.gym), adjusted")
         } else {
-            for i in 0..<count { made.append(SetLog(order: i, weight: planWeight, reps: range.lowerBound, rir: goal.targetRIR)) }
+            for i in 0..<count { made.append(SetLog(order: startOrder + i, weight: planWeight, reps: range.lowerBound, rir: goal.targetRIR)) }
             e.hint = "First time: pick a weight you can do for \(range.lowerBound)–\(range.upperBound) reps with \(goal.targetRIR) left in the tank"
         }
         for s in made { ctx.insert(s); e.sets.append(s) }

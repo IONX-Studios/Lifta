@@ -10,6 +10,7 @@ struct ProgressTab: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    SummaryCard()
                     Picker("", selection: $seg) { ForEach(Seg.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
                     switch seg {
                     case .lifts: LiftsView()
@@ -21,6 +22,7 @@ struct ProgressTab: View {
                 .padding(.bottom, 24)
             }
             .navigationTitle("Progress")
+            .keyboardDone()
         }
     }
 }
@@ -31,17 +33,32 @@ struct LiftsView: View {
     @Query private var gyms: [Gym]
     @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
     @State private var selected = ""
+    @State private var split = "All"
+    static let splits: [(String, [String])] = [("All", muscleOrder), ("Chest & Tris", ["Chest", "Triceps"]), ("Back & Bis", ["Back", "Biceps"]),
+                                               ("Legs", ["Quads", "Hamstrings"]), ("Shoulders", ["Shoulders"])]
+    private var muscles: [String] { Self.splits.first { $0.0 == split }?.1 ?? muscleOrder }
 
     var body: some View {
         let finished = workouts.filter { $0.end != nil }
-        let names = Array(Set(finished.flatMap(\.entries).filter { $0.sets.contains(where: \.isHard) }.map(\.exerciseName))).sorted()
+        let names = Array(Set(finished.flatMap(\.entries).filter { muscles.contains($0.muscle) && $0.sets.contains(where: \.isHard) }.map(\.exerciseName))).sorted()
         let name = names.contains(selected) ? selected : (names.first ?? "")
         let pts = Store.e1RMSeries(name, workouts: finished, gyms: gyms)
         let goal = Goal(rawValue: goalRaw) ?? .hypertrophy
 
         VStack(alignment: .leading, spacing: 12) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Self.splits.map { $0.0 }, id: \.self) { sp in
+                        Button { split = sp } label: {
+                            Text(sp).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                                .foregroundStyle(split == sp ? Color.white : Color.primary)
+                                .background(split == sp ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                        }
+                    }
+                }
+            }
             if names.isEmpty {
-                Text("Finish a workout to see your progress.").foregroundStyle(.secondary).card()
+                Text(split == "All" ? "Finish a workout to see your progress." : "No \(split) lifts logged yet.").foregroundStyle(.secondary).card()
             } else {
                 Picker("Exercise", selection: Binding(get: { name }, set: { selected = $0 })) {
                     ForEach(names, id: \.self) { Text($0) }
@@ -56,9 +73,9 @@ struct LiftsView: View {
                         }
                     }
                     Chart(pts) { p in
-                        AreaMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.blue.opacity(0.15))
-                        LineMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.blue)
-                        PointMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.blue).symbolSize(20)
+                        AreaMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.red.opacity(0.15))
+                        LineMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.red)
+                        PointMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.red).symbolSize(20)
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
                     .frame(height: 180)
@@ -68,7 +85,7 @@ struct LiftsView: View {
 
             SectionHeader(title: "Strength by movement · 8 weeks").padding(.top, 8)
             VStack(spacing: 0) {
-                let rows = patterns(finished)
+                let rows = patterns(finished.filter { w in w.entries.contains { muscles.contains($0.muscle) } })
                 if rows.isEmpty { Text("Needs two sessions of a lift in the last 8 weeks").font(.subheadline).foregroundStyle(.secondary).padding() }
                 ForEach(rows) { r in
                     HStack {
@@ -88,7 +105,7 @@ struct LiftsView: View {
             SectionHeader(title: "Hard sets this week vs target").padding(.top, 8)
             let weekly = Store.weeklySets(finished)
             VStack(spacing: 10) {
-                ForEach(muscleOrder, id: \.self) { m in
+                ForEach(muscles, id: \.self) { m in
                     HStack {
                         Text(m).font(.subheadline).frame(width: 96, alignment: .leading)
                         ProgressView(value: min(Double(weekly[m, default: 0]) / Double(goal.weeklySets), 1)).tint(Color.muscle(m))
@@ -108,7 +125,7 @@ struct LiftsView: View {
         let titles = ["squat": "Squat pattern", "bench": "Horizontal press", "press": "Overhead press", "hinge": "Hinge",
                       "pull": "Vertical pull", "row": "Row", "raise": "Raises", "curl": "Curls", "push": "Triceps"]
         var byPattern: [String: [(String, Double)]] = [:]
-        for name in Set(recent.flatMap(\.entries).map(\.exerciseName)) {
+        for name in Set(recent.flatMap(\.entries).filter { muscles.contains($0.muscle) }.map(\.exerciseName)) {
             guard let ex = lib[name], let c = Strength.change(Store.e1RMSeries(name, workouts: recent, gyms: gyms).map(\.value)) else { continue }
             byPattern[ex.pattern, default: []].append((name, c))
         }
@@ -128,14 +145,19 @@ struct PatternRow: Identifiable {
 }
 
 struct BodyView: View {
+    @Environment(\.modelContext) private var ctx
     @Query(sort: \BodyLog.date) private var logs: [BodyLog]
+    @Query(sort: \Measurement.date) private var measures: [Measurement]
     @AppStorage(Prefs.goalWeight) private var goalWeight = 0.0
     @AppStorage(Prefs.height) private var height = ""
     @State private var checkIn = false
+    @State private var filter = "All"
+    @State private var camera = false
+    @State private var comparing = false
 
     var body: some View {
         let weights = logs.compactMap { l in l.weight.map { Point(date: l.date, value: $0) } }
-        let photos = logs.filter { $0.photo != nil }.reversed()
+        let photos = logs.filter { $0.photo != nil && (filter == "All" || $0.tag == filter) }.reversed()
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading) {
                 HStack(alignment: .top) {
@@ -149,8 +171,8 @@ struct BodyView: View {
                 if weights.count >= 2 {
                     Chart {
                         ForEach(weights) { p in
-                            LineMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(.blue)
-                            PointMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(.blue).symbolSize(16)
+                            LineMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(.red)
+                            PointMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(.red).symbolSize(16)
                         }
                         if goalWeight > 0 {
                             RuleMark(y: .value("Goal", goalWeight)).foregroundStyle(.green).lineStyle(StrokeStyle(dash: [4, 4]))
@@ -166,22 +188,62 @@ struct BodyView: View {
             }
             .card()
 
-            SectionHeader(title: "Progress photos").padding(.top, 8)
+            let tracked = Measurement.names.compactMap { n -> (String, Double, Double)? in
+                let ms = measures.filter { $0.name == n }
+                guard let a = ms.first, let b = ms.last else { return nil }
+                return (n, a.value, b.value)
+            }
+            if !tracked.isEmpty {
+                SectionHeader(title: "Measurements", action: ("Update", { checkIn = true })).padding(.top, 8)
+                VStack(spacing: 10) {
+                    ForEach(tracked.indices, id: \.self) { i in
+                        let m = tracked[i]
+                        HStack {
+                            Text(m.0)
+                            Spacer()
+                            Text("\(fmtWeight(m.1)) → ").foregroundStyle(.secondary)
+                            Text("\(fmtWeight(m.2)) in").bold()
+                            let d = m.2 - m.1
+                            Text(d == 0 ? "–" : String(format: "%+.1f", d)).font(.subheadline.bold()).frame(width: 50, alignment: .trailing)
+                                .foregroundStyle(d == 0 ? Color.secondary : (m.0 == "Waist") == (d < 0) ? Color.green : Color.orange)
+                        }
+                        .monospacedDigit()
+                    }
+                }
+                .card()
+            }
+
+            SectionHeader(title: "Progress photos", action: ("Compare", { comparing = true })).padding(.top, 8)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(["All"] + PhotoTag.all, id: \.self) { t in
+                        Button { filter = t } label: {
+                            Text(t).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                                .foregroundStyle(filter == t ? Color.white : Color.primary)
+                                .background(filter == t ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                        }
+                    }
+                }
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                Button { camera = true } label: {
+                    VStack(spacing: 4) { Image(systemName: "camera.fill").font(.title2); Text("Camera").font(.caption.bold()) }
+                        .foregroundStyle(.red).frame(maxWidth: .infinity).aspectRatio(3 / 4, contentMode: .fit)
+                        .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                }
                 ForEach(Array(photos)) { l in
                     if let d = l.photo, let img = UIImage(data: d) {
                         Image(uiImage: img).resizable().scaledToFill()
                             .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(3 / 4, contentMode: .fit).clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .overlay(alignment: .bottomLeading) {
-                                Text(l.date.formatted(.dateTime.month().day())).font(.caption2.bold()).shadow(radius: 2).padding(6)
+                                Text("\(l.date.formatted(.dateTime.month().day())) · \(l.tag)").font(.caption2.bold()).shadow(radius: 2).padding(6)
                             }
                     }
                 }
-                Button { checkIn = true } label: {
-                    Label("Add", systemImage: "plus").frame(maxWidth: .infinity).aspectRatio(3 / 4, contentMode: .fit)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(style: StrokeStyle(lineWidth: 2, dash: [6])).foregroundStyle(.tertiary))
-                }
+            }
+            if photos.isEmpty {
+                Text(filter == "All" ? "No progress photos yet." : "No \(filter.lowercased()) photos yet.").font(.subheadline).foregroundStyle(.secondary)
             }
 
             SectionHeader(title: "Stats").padding(.top, 8)
@@ -197,6 +259,13 @@ struct BodyView: View {
             .card()
         }
         .sheet(isPresented: $checkIn) { CheckInSheet() }
+        .fullScreenCover(isPresented: $camera) {
+            CameraView(tag: filter == "All" ? "Front" : filter) { data, tag in
+                ctx.insert(BodyLog(weight: nil, photo: data, tag: tag))
+                try? ctx.save()
+            }
+        }
+        .sheet(isPresented: $comparing) { CompareSheet(tag: filter == "All" ? "Front" : filter) }
     }
 }
 
@@ -268,8 +337,8 @@ struct MonthGrid: View {
                     let d = cal.date(byAdding: .day, value: i, to: start) ?? start
                     Text("\(i + 1)").font(.subheadline.monospacedDigit())
                         .frame(width: 34, height: 34)
-                        .background(days.contains(d) ? Color.blue : .clear, in: Circle())
-                        .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.blue : .clear, lineWidth: 2))
+                        .background(days.contains(d) ? Color.red : .clear, in: Circle())
+                        .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.red : .clear, lineWidth: 2))
                         .foregroundStyle(d > .now ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.primary)
                 }
             }
@@ -296,5 +365,41 @@ struct WorkoutSummary: View {
             }
         }
         .navigationTitle(workout.name)
+    }
+}
+
+/// First vs latest photo of one body part.
+struct CompareSheet: View {
+    @State var tag: String
+    @Query(sort: \BodyLog.date) private var logs: [BodyLog]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let ps = logs.filter { $0.tag == tag && $0.photo != nil }
+        NavigationStack {
+            VStack(spacing: 12) {
+                Picker("Body part", selection: $tag) { ForEach(PhotoTag.all, id: \.self) { Text($0) } }.pickerStyle(.menu)
+                if let a = ps.first, let b = ps.last, ps.count >= 2 {
+                    HStack(spacing: 8) {
+                        ForEach([a, b]) { l in
+                            VStack(spacing: 4) {
+                                if let d = l.photo, let img = UIImage(data: d) {
+                                    Image(uiImage: img).resizable().scaledToFill()
+                                        .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(3 / 4, contentMode: .fit).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                                Text(l.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } else {
+                    Text("Take at least two \(tag.lowercased()) photos to compare.").foregroundStyle(.secondary).padding(.top, 40)
+                }
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("Compare")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
     }
 }

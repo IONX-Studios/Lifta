@@ -47,6 +47,43 @@ enum Seed {
         ("Leg Extension", "Quads", "Leg extension", 90, false, "squat"),
         ("Romanian Deadlift", "Hamstrings", "Barbell", 180, true, "hinge"),
         ("Seated Leg Curl", "Hamstrings", "Leg curl", 90, false, "hinge"),
+        ("Incline Barbell Bench", "Chest", "Barbell", 180, true, "bench"),
+        ("Dumbbell Bench Press", "Chest", "Dumbbells", 150, true, "bench"),
+        ("Smith Incline Press", "Chest", "Smith machine", 150, true, "bench"),
+        ("Dips", "Chest", "Pull-up bar", 120, true, "push"),
+        ("Low-to-High Cable Fly", "Chest", "Cables", 90, false, "bench"),
+        ("Push-up", "Chest", "", 60, false, "bench"),
+        ("Seated Dumbbell Press", "Shoulders", "Dumbbells", 150, true, "press"),
+        ("Machine Shoulder Press", "Shoulders", "Chest press", 120, true, "press"),
+        ("Rear Delt Fly", "Shoulders", "Pec deck", 75, false, "raise"),
+        ("Face Pull", "Shoulders", "Cables", 75, false, "row"),
+        ("Cable Y-Raise", "Shoulders", "Cables", 75, false, "raise"),
+        ("Upright Row", "Shoulders", "EZ bar", 90, false, "curl"),
+        ("Rope Overhead Extension", "Triceps", "Cables", 75, false, "push"),
+        ("Close-Grip Bench", "Triceps", "Barbell", 150, true, "bench"),
+        ("Dumbbell Kickback", "Triceps", "Dumbbells", 60, false, "push"),
+        ("JM Press", "Triceps", "Smith machine", 120, true, "bench"),
+        ("Chest-Supported Row", "Back", "Dumbbells", 120, true, "row"),
+        ("T-Bar Row", "Back", "Barbell", 150, true, "row"),
+        ("Single-Arm Pulldown", "Back", "Cables", 90, false, "pull"),
+        ("Straight-Arm Pulldown", "Back", "Cables", 75, false, "pull"),
+        ("Deadlift", "Back", "Barbell", 240, true, "hinge"),
+        ("Shrug", "Back", "Dumbbells", 75, false, "curl"),
+        ("Preacher Curl", "Biceps", "EZ bar", 90, false, "curl"),
+        ("Hammer Curl", "Biceps", "Dumbbells", 75, false, "curl"),
+        ("Cable Curl", "Biceps", "Cables", 75, false, "curl"),
+        ("Bayesian Curl", "Biceps", "Cables", 75, false, "curl"),
+        ("Spider Curl", "Biceps", "Dumbbells", 75, false, "curl"),
+        ("Front Squat", "Quads", "Squat rack", 210, true, "squat"),
+        ("Bulgarian Split Squat", "Quads", "Dumbbells", 120, true, "squat"),
+        ("Smith Squat", "Quads", "Smith machine", 150, true, "squat"),
+        ("Walking Lunge", "Quads", "Dumbbells", 120, true, "squat"),
+        ("Goblet Squat", "Quads", "Dumbbells", 90, true, "squat"),
+        ("Lying Leg Curl", "Hamstrings", "Leg curl", 90, false, "hinge"),
+        ("Good Morning", "Hamstrings", "Barbell", 150, true, "hinge"),
+        ("Hip Thrust", "Hamstrings", "Barbell", 150, true, "hinge"),
+        ("Nordic Curl", "Hamstrings", "", 90, false, "hinge"),
+        ("Kettlebell Swing", "Hamstrings", "Kettlebells", 90, true, "hinge"),
     ]
 
     struct Template {
@@ -74,8 +111,10 @@ enum Seed {
     ]
 
     @MainActor static func ifNeeded(_ ctx: ModelContext) {
-        if (try? ctx.fetchCount(FetchDescriptor<Exercise>())) == 0 {
-            for e in library { ctx.insert(Exercise(e.0, e.1, e.2, rest: e.3, compound: e.4, pattern: e.5)) }
+        // Add any library exercises this install doesn't have yet (keeps custom ones and likes).
+        let have = Set(((try? ctx.fetch(FetchDescriptor<Exercise>())) ?? []).map(\.name))
+        for e in library where !have.contains(e.0) {
+            ctx.insert(Exercise(e.0, e.1, e.2, rest: e.3, compound: e.4, pattern: e.5))
         }
         if (try? ctx.fetchCount(FetchDescriptor<Gym>())) == 0 {
             ctx.insert(Gym(name: "My gym", isBase: true))
