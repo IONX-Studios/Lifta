@@ -69,7 +69,9 @@ struct PhotoBatch: View {
     var muscles: [String] = []
     @State private var items: [PhotosPickerItem] = []
     @State private var camera = false
-    @State private var video = false
+    /// Picked videos, opened one after another in the frame picker.
+    @State private var videos: [PhotosPickerItem] = []
+    @State private var video: VideoJob?
 
     var body: some View {
             if !photos.isEmpty {
@@ -88,26 +90,43 @@ struct PhotoBatch: View {
                 }
             }
             Button { camera = true } label: { Label("Take photos", systemImage: "camera") }
-            PhotosPicker(selection: $items, maxSelectionCount: 12, matching: .images) { Label("Choose photos", systemImage: "photo.on.rectangle") }
             // Modifiers go on one row only: on a Group they'd attach to every row and the sheets would fight and close.
-            Button { video = true } label: { Label("Best frames from a video", systemImage: "film") }
+            PhotosPicker(selection: $items, maxSelectionCount: 20, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
+                Label("Upload photos & videos", systemImage: "photo.on.rectangle")
+            }
         .onChange(of: items) { _, new in
             guard !new.isEmpty else { return }
             Task {
                 for i in new {
+                    if i.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) { videos.append(i); continue }
                     if let d = try? await i.loadTransferable(type: Data.self) {
                         photos.append(PendingPhoto(data: UIImage(data: d)?.jpegData(compressionQuality: 0.7) ?? d, tags: [defaultTag],
                                                    date: Store.photoDate(d) ?? .now))
                     }
                 }
                 items = []
+                nextVideo()
             }
         }
         .fullScreenCover(isPresented: $camera) {
             CameraView(tag: defaultTag, onSave: { d, t in photos.append(PendingPhoto(data: d, tags: [t])) }, multiple: true)
         }
-        .sheet(isPresented: $video) { VideoFramesSheet(muscles: muscles) { photos += $0 } }
+        .sheet(item: $video, onDismiss: nextVideo) { job in
+            VideoFramesSheet(muscles: muscles, initial: job.item, progress: job.progress) { photos += $0 }
+        }
     }
+
+    private func nextVideo() {
+        guard video == nil, !videos.isEmpty else { return }
+        let total = videos.count + (video == nil ? 0 : 1)
+        video = VideoJob(item: videos.removeFirst(), progress: total > 1 || !videos.isEmpty ? "\(videos.count) more after this" : nil)
+    }
+}
+
+struct VideoJob: Identifiable {
+    let id = UUID()
+    let item: PhotosPickerItem
+    let progress: String?
 }
 
 struct Movie: Transferable {
@@ -129,6 +148,9 @@ struct FrameInfo {
 /// Pick a video: get the best held pose for each muscle you trained, or scrub and keep your own frames. Then offer to delete the video.
 struct VideoFramesSheet: View {
     var muscles: [String] = []
+    /// A video already chosen from the media picker.
+    var initial: PhotosPickerItem? = nil
+    var progress: String? = nil
     var onPick: ([PendingPhoto]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var item: PhotosPickerItem?
@@ -209,7 +231,7 @@ struct VideoFramesSheet: View {
                     }
                 }
             }
-            .navigationTitle("Photos from video")
+            .navigationTitle(progress.map { "Video · \($0)" } ?? "Photos from video")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -228,6 +250,7 @@ struct VideoFramesSheet: View {
                 Text("Your \(chosen.count) photo\(chosen.count == 1 ? " is" : "s are") saved in LiftLog. The video is still in your Photos library.")
             }
             .onChange(of: item) { _, new in if let new { load(new) } }
+            .onAppear { if item == nil, let initial { item = initial } }
         }
     }
 
