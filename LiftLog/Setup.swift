@@ -14,6 +14,9 @@ struct OnboardingView: View {
     @AppStorage(Prefs.goalWeight) private var goalWeight = 0.0
     @AppStorage(Prefs.bodyFat) private var bodyFat = 0.0
     @AppStorage(Prefs.gym) private var gymName = ""
+    @AppStorage(Prefs.sex) private var sexRaw = Sex.male.rawValue
+    @AppStorage(Prefs.birthYear) private var birthYear = 0
+    @State private var age: Int?
     @State private var step = Step.goal
     @State private var weight: Double?
     @State private var goalW: Double?
@@ -115,6 +118,11 @@ struct OnboardingView: View {
             }
         case .body:
             VStack(alignment: .leading, spacing: 10) {
+                field("Age") { TextField("—", value: $age, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                field("Sex") {
+                    Picker("Sex", selection: $sexRaw) { Text("Male").tag(Sex.male.rawValue); Text("Female").tag(Sex.female.rawValue) }
+                        .pickerStyle(.segmented).frame(width: 170)
+                }
                 field("Height") { TextField("5'11\"", text: $height).multilineTextAlignment(.trailing) }
                 field("Weight", unit: "lbs") { TextField("—", value: $weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
                 field("Goal weight", unit: "lbs") { TextField("—", value: $goalW, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
@@ -135,7 +143,7 @@ struct OnboardingView: View {
                     ForEach(["Front", "Side", "Back"], id: \.self) { t in
                         Button { cameraTag = MuscleID(id: t) } label: {
                             ZStack(alignment: .bottomLeading) {
-                                if let d = startPhotos.last(where: { $0.tag == t })?.photo, let img = UIImage(data: d) {
+                                if let d = startPhotos.last(where: { $0.allTags.contains(t) })?.photo, let img = UIImage(data: d) {
                                     Image(uiImage: img).resizable().scaledToFill()
                                     Label(t, systemImage: "checkmark.circle.fill").font(.caption.bold()).padding(6).shadow(radius: 2)
                                 } else {
@@ -217,6 +225,7 @@ struct OnboardingView: View {
         if let w = weight { ctx.insert(BodyLog(weight: w, photo: nil)) }
         if let g = goalW { goalWeight = g }
         if let f = fat { bodyFat = f }
+        if let age, (10...100).contains(age) { birthYear = Calendar.current.component(.year, from: .now) - age }
         for (n, v) in measures { ctx.insert(Measurement(name: n, value: v)) }
         if let g = base {
             let n = gymTitle.trimmingCharacters(in: .whitespaces)

@@ -194,6 +194,13 @@ enum SetKind: String, CaseIterable, Identifiable {
     var tag: String = "Front"
     /// Start time of the workout this photo belongs to, if any.
     var workoutStart: Date?
+    /// Every pose/muscle the photo shows. Empty on older photos, which use `tag`.
+    var tags: [String] = []
+    var starred: Bool = false
+    /// 0–1 pose/flex quality, used to pick the best-of set.
+    var score: Double = 0
+
+    var allTags: [String] { tags.isEmpty ? [tag] : tags }
 
     init(weight: Double?, photo: Data?, tag: String = "Front") {
         self.date = .now
@@ -204,7 +211,9 @@ enum SetKind: String, CaseIterable, Identifiable {
 }
 
 enum PhotoTag {
-    static let all = ["Front", "Side", "Back", "Chest", "Arms", "Shoulders", "Legs"]
+    static let all = ["Front", "Side", "Back", "Chest", "Shoulders", "Biceps", "Triceps", "Arms", "Abs", "Legs"]
+    /// Photo tag for a trained muscle.
+    static func forMuscle(_ m: String) -> String { m == "Quads" || m == "Hamstrings" ? "Legs" : m }
 }
 
 /// Tape measurement in inches.
@@ -219,7 +228,7 @@ enum PhotoTag {
         self.value = value
     }
 
-    static let names = ["Shoulders", "Chest", "Arms", "Waist", "Thighs"]
+    static let names = ["Neck", "Shoulders", "Chest", "Arms", "Waist", "Hips", "Thighs"]
 }
 
 @Model final class MuscleFeedback {
@@ -252,6 +261,12 @@ enum Prefs {
     static let health = "healthSync"
     static let mesoLength = "mesoLength"   // weeks per block incl. deload; 0 = off
     static let mesoStart = "mesoStart"     // seconds since 1970
+    static let birthYear = "birthYear"
+    static let sex = "sex"
+    static let trainingYears = "trainingYears"   // 0 = count from the first logged workout
+    static let photoBF = "photoBF"               // midpoint of the matched photo range
+    static let photoBFSpread = "photoBFSpread"
+    static let planMode = "planMode"
 }
 
 extension Array where Element == Gym {

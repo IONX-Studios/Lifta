@@ -245,44 +245,339 @@ func activeMinutes(_ doneTimes: [Date], start: Date, end: Date?) -> Int {
     return max(0, Int((end ?? .now).timeIntervalSince(start) / 60))
 }
 
-/// Classifies a body pose into photo tags. Input: Vision joint name → (x, y, confidence), y pointing up, only visible joints.
+// MARK: - Body composition
+
+enum Sex: String, CaseIterable, Identifiable {
+    case male, female
+    var id: String { rawValue }
+}
+
+enum BodyMath {
+    /// 5'11", 5' 11, 5 11, 71, 71 in, 180 cm, 1.8 m → inches.
+    static func inches(_ s: String) -> Double? {
+        let t = s.lowercased()
+        let nums = t.split { !"0123456789.".contains($0) }.compactMap { Double($0) }
+        guard let first = nums.first, first > 0 else { return nil }
+        if t.contains("cm") || first >= 100 { return first / 2.54 }
+        if t.contains("m") && !t.contains("in") && first < 3 { return first * 100 / 2.54 }
+        if nums.count >= 2 && first <= 8 { return first * 12 + nums[1] }
+        if first <= 8 { return first * 12 }
+        return first
+    }
+
+    static func bmi(lbs: Double, inches: Double) -> Double { 703 * lbs / (inches * inches) }
+
+    static func bmiLabel(_ b: Double) -> String {
+        b < 18.5 ? "underweight" : b < 25 ? "normal" : b < 30 ? "overweight" : "obese"
+    }
+
+    /// US Navy circumference method, all in inches. nil when the numbers can't be right.
+    static func navy(sex: Sex, height: Double, neck: Double, waist: Double, hips: Double?) -> Double? {
+        let bf: Double
+        switch sex {
+        case .male:
+            guard waist > neck else { return nil }
+            bf = 86.010 * log10(waist - neck) - 70.041 * log10(height) + 36.76
+        case .female:
+            guard let hips, waist + hips > neck else { return nil }
+            bf = 163.205 * log10(waist + hips - neck) - 97.684 * log10(height) - 78.387
+        }
+        return (2...60).contains(bf) ? bf : nil
+    }
+
+    /// Fat-free mass index and its height-normalized version (normal ~18–20 for men, 14–17 for women; 25 is near the natural ceiling).
+    static func ffmi(lbs: Double, inches: Double, bodyFat: Double) -> (raw: Double, normalized: Double) {
+        let m = inches * 0.0254
+        let lean = lbs * 0.45359237 * (1 - bodyFat / 100)
+        let raw = lean / (m * m)
+        return (raw, raw + 6.1 * (1.8 - m))
+    }
+
+    static func ffmiLabel(_ n: Double, sex: Sex) -> String {
+        let shift = sex == .male ? 0.0 : -3.5
+        switch n - shift {
+        case ..<18: return "below average"
+        case ..<20: return "average"
+        case ..<22: return "above average"
+        case ..<23.5: return "excellent"
+        default: return "elite"
+        }
+    }
+
+    /// Inverse-variance blend of body-fat estimates. Widens the range when sources disagree.
+    static func combine(_ es: [(value: Double, sd: Double)]) -> (value: Double, sd: Double)? {
+        guard !es.isEmpty else { return nil }
+        let w = es.map { 1 / ($0.sd * $0.sd) }
+        let mean = zip(es, w).map { $0.value * $1 }.reduce(0, +) / w.reduce(0, +)
+        var sd = (1 / w.reduce(0, +)).squareRoot()
+        if let lo = es.map(\.value).min(), let hi = es.map(\.value).max() { sd = max(sd, (hi - lo) / 2) }
+        return ((mean * 10).rounded() / 10, (sd * 10).rounded() / 10)
+    }
+
+    /// Resting burn: Katch-McArdle when body fat is known (more accurate for lifters), otherwise Mifflin-St Jeor.
+    static func bmr(sex: Sex, lbs: Double, inches: Double, age: Int, bodyFat: Double?) -> Double {
+        let kg = lbs * 0.45359237
+        if let bf = bodyFat { return 370 + 21.6 * kg * (1 - bf / 100) }
+        return 10 * kg + 6.25 * inches * 2.54 - 5 * Double(age) + (sex == .male ? 5 : -161)
+    }
+
+    static func activity(workoutsPerWeek w: Double) -> Double {
+        w < 1 ? 1.2 : w < 3 ? 1.375 : w < 5 ? 1.55 : w < 6.5 ? 1.725 : 1.9
+    }
+
+    /// Weight trend in lbs per week (least squares). Needs 4+ weigh-ins over 10+ days.
+    static func trend(_ pts: [(date: Date, lbs: Double)]) -> Double? {
+        guard pts.count >= 4, let a = pts.map(\.date).min(), let b = pts.map(\.date).max(), b.timeIntervalSince(a) >= 10 * 86_400 else { return nil }
+        let xs = pts.map { $0.date.timeIntervalSince(a) / (7 * 86_400) }, ys = pts.map(\.lbs)
+        let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
+        let num = zip(xs, ys).map { ($0 - mx) * ($1 - my) }.reduce(0, +)
+        let den = xs.map { ($0 - mx) * ($0 - mx) }.reduce(0, +)
+        return den > 0 ? num / den : nil
+    }
+}
+
+enum PlanMode: String, CaseIterable, Identifiable {
+    case bulk = "Lean bulk", recomp = "Recomp", cut = "Cut"
+    var id: String { rawValue }
+}
+
+struct BodyPlan: Equatable {
+    var targetWeight: Double
+    var targetBodyFat: Double
+    var leanChange: Double
+    /// lbs per week, negative when cutting.
+    var weeklyRate: Double
+    var weeks: Int?
+    var maintenance: Int
+    var calories: Int
+    var protein: Int
+
+    /// 1 lb of body weight ≈ 3500 kcal, so each lb/week is ≈ 500 kcal/day.
+    static func make(mode: PlanMode, sex: Sex, lbs: Double, bodyFat bf: Double, tdee: Double, trainingYears years: Double,
+                     goalWeight: Double? = nil, actualRate: Double? = nil) -> BodyPlan {
+        let lean0 = lbs * (1 - bf / 100), fat0 = lbs - lean0
+        func r50(_ x: Double) -> Int { Int((x / 50).rounded()) * 50 }
+        func r5(_ x: Double) -> Int { Int((x / 5).rounded()) * 5 }
+        var target = lbs, targetBF = bf, rate = 0.0, protein = lbs * 0.8
+        switch mode {
+        case .bulk:
+            // Newer lifters gain faster and more of it is muscle.
+            rate = lbs * (years < 1 ? 0.005 : years < 3 ? 0.0035 : 0.0025)
+            let leanShare = years < 1 ? 0.6 : years < 3 ? 0.45 : 0.3
+            let cap = sex == .male ? 15.0 : 25.0
+            targetBF = min(max(bf + 2, bf), cap)
+            var gain = goalWeight.map { max(0, $0 - lbs) } ?? {
+                let t = targetBF / 100, d = (1 - leanShare) - t
+                return d > 0 ? max(0, (t * lbs - fat0) / d) : lbs * 0.1
+            }()
+            if gain < 1 { gain = lbs * 0.05 }
+            gain = min(gain, lbs * 0.2)
+            target = lbs + gain
+            targetBF = (fat0 + gain * (1 - leanShare)) / target * 100
+        case .cut:
+            rate = -lbs * 0.0075
+            protein = lbs * 1.0
+            let floor = sex == .male ? 8.0 : 15.0
+            targetBF = max(floor, min(bf - 3, sex == .male ? 10 : 18))
+            target = goalWeight ?? lean0 / (1 - targetBF / 100)
+            if target >= lbs { target = lbs; rate = 0 }
+            targetBF = max(0, (target - lean0) / target * 100)
+        case .recomp:
+            protein = lbs * 1.0
+            targetBF = max(sex == .male ? 8 : 15, bf - 2)
+        }
+        let weeks = rate == 0 ? nil : Int((abs(target - lbs) / abs(rate)).rounded(.up))
+        // Correct toward the target rate using the real weigh-in trend (capped at ±300 kcal).
+        let fix = actualRate.map { min(max((rate - $0) * 500, -300), 300) } ?? 0
+        return BodyPlan(targetWeight: (target * 2).rounded() / 2, targetBodyFat: (targetBF * 10).rounded() / 10,
+                        leanChange: ((target * (1 - targetBF / 100) - lean0) * 10).rounded() / 10, weeklyRate: (rate * 100).rounded() / 100,
+                        weeks: weeks, maintenance: r50(tdee), calories: r50(tdee + rate * 500 + fix), protein: r5(protein))
+    }
+}
+
+/// Body-fat reference descriptions to match against your own photos.
+enum PhotoBF {
+    static func ranges(_ sex: Sex) -> [(lo: Double, hi: Double, look: String)] {
+        sex == .male ? [
+            (5, 8, "Abs and obliques sharply cut, veins across the lower stomach, striations in shoulders and chest."),
+            (9, 12, "Clear six-pack, veins on the arms and lower abs, shoulders and arms clearly separated."),
+            (13, 15, "Upper abs visible, lower abs faint, a little vascularity on the arms."),
+            (16, 19, "Abs not visible, waist soft but flat, some shape in shoulders and arms."),
+            (20, 24, "Rounder waist, love handles starting, little muscle definition."),
+            (25, 30, "Waist wider than chest from the side, soft all over."),
+        ] : [
+            (12, 15, "Abs visible, veins on arms and legs, very little curve on hips."),
+            (16, 19, "Some ab outline, clear shoulder and leg definition."),
+            (20, 24, "Flat stomach without abs, some definition in arms and legs."),
+            (25, 29, "Soft, smooth look, more fat on hips and thighs."),
+            (30, 34, "Rounder face, stomach and hips, little definition."),
+            (35, 40, "Noticeable fat on arms, stomach, hips and thighs."),
+        ]
+    }
+}
+
+// MARK: - Physique feedback
+
+enum Physique {
+    struct Lift {
+        let muscle: String
+        /// Exercise → multiplier that turns its estimated max into the standard lift's (dumbbells are logged per hand).
+        let exercises: [(String, Double)]
+        let standard: String
+        let beginner: Double, advanced: Double
+        let lower: Bool
+    }
+
+    static let lifts: [Lift] = [
+        Lift(muscle: "Chest", exercises: [("Barbell Bench Press", 1), ("Dumbbell Bench Press", 2.5), ("Incline Barbell Bench", 1.18),
+                                          ("Incline Dumbbell Press", 2.85), ("Smith Incline Press", 1.1)],
+             standard: "bench press", beginner: 0.75, advanced: 1.5, lower: false),
+        Lift(muscle: "Shoulders", exercises: [("Overhead Press", 1), ("Seated Dumbbell Press", 2.35)],
+             standard: "overhead press", beginner: 0.5, advanced: 0.9, lower: false),
+        Lift(muscle: "Back", exercises: [("Barbell Row", 1), ("T-Bar Row", 1), ("Chest-Supported Row", 2.2), ("Seated Cable Row", 0.9), ("Lat Pulldown", 1)],
+             standard: "row", beginner: 0.6, advanced: 1.2, lower: false),
+        Lift(muscle: "Biceps", exercises: [("EZ Bar Curl", 1), ("Preacher Curl", 1.15), ("Hammer Curl", 2.2), ("Incline Dumbbell Curl", 2.4), ("Cable Curl", 1)],
+             standard: "curl", beginner: 0.35, advanced: 0.7, lower: false),
+        Lift(muscle: "Triceps", exercises: [("Close-Grip Bench", 1), ("Skull Crusher", 2), ("JM Press", 1.2)],
+             standard: "close-grip bench", beginner: 0.6, advanced: 1.2, lower: false),
+        Lift(muscle: "Quads", exercises: [("Back Squat", 1), ("Front Squat", 1.18), ("Hack Squat", 0.8), ("Leg Press", 0.5), ("Smith Squat", 0.9)],
+             standard: "squat", beginner: 1.0, advanced: 2.0, lower: true),
+        Lift(muscle: "Hamstrings", exercises: [("Romanian Deadlift", 1), ("Deadlift", 0.8), ("Good Morning", 1.6)],
+             standard: "Romanian deadlift", beginner: 0.75, advanced: 1.6, lower: true),
+    ]
+
+    struct Note: Identifiable, Equatable {
+        enum Level: Int { case strong, onTrack, behind, unknown }
+        let muscle: String
+        let level: Level
+        let text: String
+        var id: String { muscle }
+    }
+
+    /// Expected strength (× bodyweight) after `years` of training; most of the gain comes in the first ~5 years.
+    static func expected(_ l: Lift, years: Double, sex: Sex) -> Double {
+        let f = sex == .male ? 1 : (l.lower ? 0.75 : 0.6)
+        return (l.beginner + (l.advanced - l.beginner) * min(years / 5, 1)) * f
+    }
+
+    /// best: exercise → best recent estimated max (lbs). sets: muscle → avg hard sets per week.
+    static func review(best: [String: Double], bodyweight: Double, years: Double, sex: Sex,
+                       shoulderToWaist: Double?, sets: [String: Double], targetSets: Int) -> [Note] {
+        lifts.map { l in
+            let options = l.exercises.compactMap { name, k in best[name].map { (name, $0 * k) } }
+            let exp = expected(l, years: years, sex: sex)
+            var parts: [String] = []
+            var level = Note.Level.unknown
+            if let (name, eq) = options.max(by: { $0.1 < $1.1 }), bodyweight > 0 {
+                let ratio = eq / bodyweight, score = ratio / exp
+                let numbers = "\(name) ≈ \(String(format: "%.2f", ratio))× bodyweight as \(l.standard) (typical \(String(format: "%.2f", exp))× for your training age)"
+                if score >= 1.1 { level = .strong; parts.append("\(l.muscle) is a strength. \(numbers).") }
+                else if score >= 0.9 { level = .onTrack; parts.append("\(l.muscle) is on track. \(numbers).") }
+                else { level = .behind; parts.append("\(l.muscle) is behind. \(numbers).") }
+            }
+            if l.muscle == "Shoulders", let r = shoulderToWaist {
+                let aim = sex == .male ? 1.5 : 1.35
+                if r < aim { if level == .unknown || level == .onTrack { level = .behind }
+                    parts.append("Shoulder-to-waist is \(String(format: "%.2f", r)) (aim \(String(format: "%.2f", aim))+).")
+                } else { parts.append("Shoulder-to-waist \(String(format: "%.2f", r)) looks good.") }
+            }
+            let weekly = sets[l.muscle] ?? 0
+            if level == .behind {
+                parts.append(weekly < Double(targetSets) ? "Add about 4 sets a week (now \(Int(weekly.rounded())))." : "Volume is fine; push closer to failure and add weight.")
+            } else if level != .unknown, weekly < Double(targetSets) * 0.6 {
+                parts.append("Only \(Int(weekly.rounded())) sets a week; \(targetSets) is the target.")
+            }
+            if level == .unknown && parts.isEmpty {
+                parts.append("Not enough data. Log \(l.exercises.prefix(2).map(\.0).joined(separator: " or ")) for 3+ weeks.")
+            }
+            return Note(muscle: l.muscle, level: level, text: parts.joined(separator: " "))
+        }
+    }
+}
+
+// MARK: - Pose reading for progress photos
+
+/// What a frame shows. Input: joint name → (x, y, confidence), Vision coordinates (y points up), visible joints only.
+struct PoseRead: Equatable {
+    var label: String          // e.g. "front-crab", "side-triceps"; "" when rejected
+    var tags: [String]
+    var flex: Double           // 0 relaxed … 1 hard flex
+    var quality: Double        // landmark confidence
+    var rejected: String?
+}
+
 enum PoseScore {
     typealias Joint = (x: Double, y: Double, c: Double)
 
-    static func scores(_ j: [String: Joint]) -> [String: Double] {
+    static func read(_ j: [String: Joint]) -> PoseRead? {
         let ls = j["left_shoulder_1_joint"], rs = j["right_shoulder_1_joint"]
-        guard ls != nil || rs != nil else { return [:] }
-        func avg(_ names: [String]) -> Double {
-            let cs = names.compactMap { j[$0]?.c }
-            return cs.isEmpty ? 0 : cs.reduce(0, +) / Double(names.count)
-        }
+        guard let anyS = ls ?? rs else { return nil }
+        let quality = { () -> Double in
+            let cs = ["left_shoulder_1_joint", "right_shoulder_1_joint", "left_forearm_joint", "right_forearm_joint", "left_hand_joint", "right_hand_joint"]
+                .compactMap { j[$0]?.c }
+            return cs.reduce(0, +) / 6
+        }()
         let face = max(j["head_joint"]?.c ?? 0, j["left_eye_joint"]?.c ?? 0, j["right_eye_joint"]?.c ?? 0)
-        let hips = j["left_upLeg_joint"] != nil || j["right_upLeg_joint"] != nil
+        let lh = j["left_upLeg_joint"], rh = j["right_upLeg_joint"]
+        let lw = j["left_hand_joint"], rw = j["right_hand_joint"], le = j["left_forearm_joint"], re = j["right_forearm_joint"]
         let legs = (j["left_leg_joint"] != nil || j["right_leg_joint"] != nil) && (j["left_foot_joint"] != nil || j["right_foot_joint"] != nil)
-        // Facing the camera (or away): both shoulders spread wide compared with the shoulder-to-nose distance.
-        var spread = 0.0
-        if let a = ls, let b = rs {
-            let nose = j["head_joint"] ?? j["neck_1_joint"]
-            let midY = (a.y + b.y) / 2
-            let scale = nose.map { max(abs($0.y - midY), 0.02) } ?? 0.08
-            spread = abs(a.x - b.x) / scale
+        let neckY = ls.flatMap { a in rs.map { (a.y + $0.y) / 2 } } ?? anyS.y
+        let midX = ls.flatMap { a in rs.map { (a.x + $0.x) / 2 } } ?? anyS.x
+        let hipY = [lh, rh].compactMap { $0?.y }.min()
+        let torso = hipY.map { max(neckY - $0, 0.05) } ?? 0.3
+        let sw = ls.flatMap { a in rs.map { abs(a.x - $0.x) } } ?? 0
+        let hipW = lh.flatMap { a in rh.map { abs(a.x - $0.x) } } ?? 0
+        func reject(_ why: String) -> PoseRead { PoseRead(label: "", tags: [], flex: 0, quality: quality, rejected: why) }
+        func angle(_ a: Joint?, _ b: Joint?, _ c: Joint?) -> Double? {
+            guard let a, let b, let c else { return nil }
+            let v1 = (a.x - b.x, a.y - b.y), v2 = (c.x - b.x, c.y - b.y)
+            let d = (v1.0 * v1.0 + v1.1 * v1.1).squareRoot() * (v2.0 * v2.0 + v2.1 * v2.1).squareRoot()
+            return d > 0 ? acos(max(-1, min(1, (v1.0 * v2.0 + v1.1 * v2.1) / d))) * 180 / .pi : nil
         }
-        let squareOn = spread >= 1.6
-        let sideOn = ls == nil || rs == nil || spread < 1.1
-        let upper = avg(["left_shoulder_1_joint", "right_shoulder_1_joint", "left_forearm_joint", "right_forearm_joint"])
-        let arm = max(avg(["left_shoulder_1_joint", "left_forearm_joint", "left_hand_joint"]),
-                      avg(["right_shoulder_1_joint", "right_forearm_joint", "right_hand_joint"]))
-        var s: [String: Double] = [:]
-        if squareOn && face > 0.3 {
-            s["Chest"] = upper
-            s["Shoulders"] = upper * min(spread / 3, 1)
-            if hips && legs { s["Front"] = upper }
+        var legTags: [String] { legs ? ["Legs"] : [] }
+
+        let square = sw / torso >= 0.55
+        // One shoulder hidden but hips still square to the camera: an arm is in the way, not a side pose.
+        if ls == nil || rs == nil {
+            if hipW / torso >= 0.3 { return reject("arm blocking a shoulder") }
         }
-        if squareOn && face <= 0.3 { s["Back"] = upper }
-        if sideOn { s["Side"] = arm; s["Arms"] = arm * 0.9 }
-        if let lw = j["left_hand_joint"], let a = ls, lw.y > a.y { s["Arms"] = max(s["Arms"] ?? 0, arm) }
-        if let rw = j["right_hand_joint"], let b = rs, rw.y > b.y { s["Arms"] = max(s["Arms"] ?? 0, arm) }
-        if legs { s["Legs"] = avg(["left_upLeg_joint", "right_upLeg_joint", "left_leg_joint", "right_leg_joint", "left_foot_joint", "right_foot_joint"]) }
-        return s
+        let side = !square
+
+        if side {
+            let a = [angle(ls, le, lw), angle(rs, re, rw)].compactMap { $0 }
+            let wristsLow = [lw, rw].compactMap { $0 }.allSatisfy { $0.y < neckY - torso * 0.3 }
+            if let straight = a.max(), straight > 150, wristsLow {
+                return PoseRead(label: "side-triceps", tags: ["Side", "Triceps", "Shoulders"] + legTags, flex: 0.9, quality: quality, rejected: nil)
+            }
+            if let bent = a.min(), bent < 120 {
+                return PoseRead(label: "side-chest", tags: ["Side", "Chest", "Biceps", "Shoulders"] + legTags, flex: 0.85, quality: quality, rejected: nil)
+            }
+            return PoseRead(label: "side", tags: ["Side"] + legTags, flex: 0.3, quality: quality, rejected: nil)
+        }
+
+        let wrists = [lw, rw].compactMap { $0 }
+        let up = wrists.count == 2 && wrists.allSatisfy { $0.y > neckY }
+        if face < 0.3 {
+            // No face: either a back pose, or a hand over the face.
+            if wrists.contains(where: { $0.y > neckY && abs($0.x - midX) < sw * 0.45 }) { return reject("hand over face") }
+            return up ? PoseRead(label: "back-double", tags: ["Back", "Biceps", "Shoulders"] + legTags, flex: 1, quality: quality, rejected: nil)
+                      : PoseRead(label: "back", tags: ["Back"] + legTags, flex: 0.4, quality: quality, rejected: nil)
+        }
+        if wrists.contains(where: { $0.y > neckY + torso * 0.15 && abs($0.x - midX) < sw * 0.3 }) { return reject("hand over face") }
+        // An arm reaching across the body (but not hands meeting in the middle).
+        for (w, s) in [(lw, ls), (rw, rs)] {
+            if let w, let s, (w.x - midX) * (s.x - midX) < 0, abs(w.x - midX) > sw * 0.25 { return reject("arm across body") }
+        }
+        if up, let a = le, let b = re, abs(a.y - neckY) < torso * 0.3, abs(b.y - neckY) < torso * 0.3 {
+            return PoseRead(label: "front-double", tags: ["Front", "Biceps", "Shoulders"] + legTags, flex: 1, quality: quality, rejected: nil)
+        }
+        if wrists.count == 2, wrists.allSatisfy({ abs($0.x - midX) < sw * 0.35 && $0.y < neckY }),
+           let a = le, let b = re, abs(a.x - midX) > abs(wrists[0].x - midX), abs(b.x - midX) > abs(wrists[1].x - midX) {
+            return PoseRead(label: "front-crab", tags: ["Front", "Chest", "Shoulders", "Triceps"] + legTags, flex: 0.9, quality: quality, rejected: nil)
+        }
+        if let a = le, let b = re, let sl = ls, let sr = rs, abs(a.x - midX) > abs(sl.x - midX) * 1.15, abs(b.x - midX) > abs(sr.x - midX) * 1.15 {
+            return PoseRead(label: "front-spread", tags: ["Front", "Back", "Shoulders"] + legTags, flex: 0.8, quality: quality, rejected: nil)
+        }
+        return PoseRead(label: "front", tags: ["Front"] + legTags, flex: 0.2, quality: quality, rejected: nil)
     }
 }

@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct ProgressTab: View {
-    enum Seg: String, CaseIterable { case lifts = "Lifts", bodyStats = "Body", history = "History" }
+    enum Seg: String, CaseIterable { case lifts = "Lifts", bodyStats = "Body", photos = "Photos", history = "History" }
     @State private var seg = Seg.lifts
 
     var body: some View {
@@ -15,6 +15,7 @@ struct ProgressTab: View {
                     switch seg {
                     case .lifts: LiftsView()
                     case .bodyStats: BodyView()
+                    case .photos: PhotosView()
                     case .history: HistoryView()
                     }
                 }
@@ -152,15 +153,11 @@ struct BodyView: View {
     @Query(sort: \BodyLog.date) private var logs: [BodyLog]
     @Query(sort: \Measurement.date) private var measures: [Measurement]
     @AppStorage(Prefs.goalWeight) private var goalWeight = 0.0
-    @AppStorage(Prefs.height) private var height = ""
     @State private var checkIn = false
-    @State private var filter = "All"
-    @State private var camera = false
-    @State private var comparing = false
+    @State private var stats = false
 
     var body: some View {
         let weights = logs.compactMap { l in l.weight.map { Point(date: l.date, value: $0) } }
-        let photos = logs.filter { $0.photo != nil && (filter == "All" || $0.tag == filter) }.reversed()
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading) {
                 HStack(alignment: .top) {
@@ -197,7 +194,7 @@ struct BodyView: View {
                 return (n, a.value, b.value)
             }
             if !tracked.isEmpty {
-                SectionHeader(title: "Measurements", action: ("Update", { checkIn = true })).padding(.top, 8)
+                SectionHeader(title: "Measurements", action: ("Update", { stats = true })).padding(.top, 8)
                 VStack(spacing: 10) {
                     ForEach(tracked.indices, id: \.self) { i in
                         let m = tracked[i]
@@ -216,59 +213,12 @@ struct BodyView: View {
                 .card()
             }
 
-            SectionHeader(title: "Progress photos", action: ("Compare", { comparing = true })).padding(.top, 8)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(["All"] + PhotoTag.all, id: \.self) { t in
-                        Button { filter = t } label: {
-                            Text(t).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-                                .foregroundStyle(filter == t ? Color.white : Color.primary)
-                                .background(filter == t ? Color.red : Color(.tertiarySystemFill), in: Capsule())
-                        }
-                    }
-                }
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                Button { camera = true } label: {
-                    VStack(spacing: 4) { Image(systemName: "camera.fill").font(.title2); Text("Camera").font(.caption.bold()) }
-                        .foregroundStyle(.red).frame(maxWidth: .infinity).aspectRatio(3 / 4, contentMode: .fit)
-                        .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                }
-                ForEach(Array(photos)) { l in
-                    if let d = l.photo, let img = UIImage(data: d) {
-                        Image(uiImage: img).resizable().scaledToFill()
-                            .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(3 / 4, contentMode: .fit).clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(alignment: .bottomLeading) {
-                                Text("\(l.date.formatted(.dateTime.month().day())) · \(l.tag)").font(.caption2.bold()).shadow(radius: 2).padding(6)
-                            }
-                    }
-                }
-            }
-            if photos.isEmpty {
-                Text(filter == "All" ? "No progress photos yet." : "No \(filter.lowercased()) photos yet.").font(.subheadline).foregroundStyle(.secondary)
-            }
-
-            SectionHeader(title: "Stats").padding(.top, 8)
-            VStack(spacing: 10) {
-                HStack { Text("Height"); Spacer(); TextField("5'11\"", text: $height).multilineTextAlignment(.trailing) }
-                Divider()
-                HStack {
-                    Text("Goal weight"); Spacer()
-                    TextField("lbs", value: $goalWeight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
-                    Text("lbs").foregroundStyle(.secondary)
-                }
-            }
-            .card()
+            BodyStatsCard()
+            PlanCard()
+            PhysiqueCard()
         }
         .sheet(isPresented: $checkIn) { CheckInSheet() }
-        .fullScreenCover(isPresented: $camera) {
-            CameraView(tag: filter == "All" ? "Front" : filter) { data, tag in
-                ctx.insert(BodyLog(weight: nil, photo: data, tag: tag))
-                try? ctx.save()
-            }
-        }
-        .sheet(isPresented: $comparing) { CompareSheet(tag: filter == "All" ? "Front" : filter) }
+        .sheet(isPresented: $stats) { BodyStatsSheet() }
     }
 }
 
@@ -388,13 +338,13 @@ struct WorkoutSummary: View {
                                 if let d = l.photo, let img = UIImage(data: d) {
                                     Image(uiImage: img).resizable().scaledToFill().frame(width: 84, height: 112)
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                                        .overlay(alignment: .bottomLeading) { Text(l.tag).font(.caption2.bold()).padding(4).shadow(radius: 2) }
+                                        .overlay(alignment: .bottomLeading) { Text(l.allTags.joined(separator: "·")).font(.caption2.bold()).padding(4).shadow(radius: 2) }
                                 }
                             }
                         }
                     }
                 }
-                PhotoBatch(photos: $adding)
+                PhotoBatch(photos: $adding, muscles: workout.sortedEntries.map(\.muscle))
                 if !adding.isEmpty {
                     Button("Save \(adding.count) photo\(adding.count == 1 ? "" : "s") to this workout") {
                         Store.savePhotos(adding, workoutStart: workout.start, ctx)
@@ -449,7 +399,7 @@ struct CompareSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let ps = logs.filter { $0.tag == tag && $0.photo != nil }
+        let ps = logs.filter { $0.allTags.contains(tag) && $0.photo != nil }
         NavigationStack {
             VStack(spacing: 12) {
                 Picker("Body part", selection: $tag) { ForEach(PhotoTag.all, id: \.self) { Text($0) } }.pickerStyle(.menu)

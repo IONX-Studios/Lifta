@@ -176,27 +176,95 @@ final class BackupTests: XCTestCase {
 }
 
 final class PoseScoreTests: XCTestCase {
-    // Waist-up mirror video, facing the camera: no legs in frame.
-    func testWaistUpFrontGivesChest() {
-        let j: [String: PoseScore.Joint] = [
-            "head_joint": (0.5, 0.80, 0.9), "left_eye_joint": (0.48, 0.82, 0.9), "neck_1_joint": (0.5, 0.68, 0.9),
-            "left_shoulder_1_joint": (0.30, 0.66, 0.9), "right_shoulder_1_joint": (0.70, 0.66, 0.9),
-            "left_forearm_joint": (0.25, 0.45, 0.8), "right_forearm_joint": (0.75, 0.45, 0.8),
-            "left_upLeg_joint": (0.40, 0.25, 0.5), "right_upLeg_joint": (0.60, 0.25, 0.5)]
-        let s = PoseScore.scores(j)
-        XCTAssertGreaterThan(s["Chest"] ?? 0, 0.3)
-        XCTAssertNil(s["Front"])
-        XCTAssertNil(s["Side"])
+    private func front(_ extra: [String: PoseScore.Joint]) -> [String: PoseScore.Joint] {
+        ["head_joint": (0.5, 0.82, 0.9), "left_eye_joint": (0.48, 0.84, 0.9),
+         "left_shoulder_1_joint": (0.32, 0.66, 0.9), "right_shoulder_1_joint": (0.68, 0.66, 0.9),
+         "left_upLeg_joint": (0.42, 0.22, 0.6), "right_upLeg_joint": (0.58, 0.22, 0.6)].merging(extra) { $1 }
     }
 
-    // Side-on triceps pose: one shoulder hidden.
-    func testSideOnGivesSideAndArms() {
+    func testFrontCrabFlexTagsChestShouldersTriceps() {
+        let r = PoseScore.read(front(["left_forearm_joint": (0.24, 0.40, 0.9), "right_forearm_joint": (0.76, 0.40, 0.9),
+                                      "left_hand_joint": (0.47, 0.28, 0.9), "right_hand_joint": (0.53, 0.28, 0.9)]))
+        XCTAssertEqual(r?.label, "front-crab")
+        XCTAssertEqual(Set(r?.tags ?? []), ["Front", "Chest", "Shoulders", "Triceps"])
+    }
+
+    func testRelaxedFrontIsLowFlex() {
+        let r = PoseScore.read(front(["left_forearm_joint": (0.30, 0.42, 0.9), "right_forearm_joint": (0.70, 0.42, 0.9),
+                                      "left_hand_joint": (0.31, 0.22, 0.9), "right_hand_joint": (0.69, 0.22, 0.9)]))
+        XCTAssertEqual(r?.label, "front")
+        XCTAssertLessThan(r?.flex ?? 1, 0.5)
+    }
+
+    func testHandOverFaceRejected() {
+        var j = front(["left_forearm_joint": (0.40, 0.70, 0.9), "left_hand_joint": (0.50, 0.82, 0.9)])
+        j["head_joint"] = nil; j["left_eye_joint"] = nil
+        XCTAssertEqual(PoseScore.read(j)?.rejected, "hand over face")
+    }
+
+    func testHiddenShoulderWithSquareHipsIsNotSide() {
+        var j = front([:])
+        j["right_shoulder_1_joint"] = nil
+        XCTAssertEqual(PoseScore.read(j)?.rejected, "arm blocking a shoulder")
+    }
+
+    func testSideTricepsPose() {
         let j: [String: PoseScore.Joint] = [
-            "head_joint": (0.45, 0.82, 0.9), "neck_1_joint": (0.5, 0.70, 0.8),
-            "right_shoulder_1_joint": (0.55, 0.68, 0.9), "right_forearm_joint": (0.58, 0.45, 0.9), "right_hand_joint": (0.52, 0.28, 0.8)]
-        let s = PoseScore.scores(j)
-        XCTAssertGreaterThan(s["Side"] ?? 0, 0.3)
-        XCTAssertGreaterThan(s["Arms"] ?? 0, 0.3)
-        XCTAssertNil(s["Chest"])
+            "head_joint": (0.45, 0.84, 0.9), "left_shoulder_1_joint": (0.50, 0.66, 0.9), "right_shoulder_1_joint": (0.56, 0.66, 0.5),
+            "right_forearm_joint": (0.58, 0.45, 0.9), "right_hand_joint": (0.57, 0.25, 0.9), "right_upLeg_joint": (0.52, 0.22, 0.6)]
+        let r = PoseScore.read(j)
+        XCTAssertEqual(r?.label, "side-triceps")
+        XCTAssertTrue(r?.tags.contains("Triceps") ?? false)
+    }
+}
+
+final class BodyMathTests: XCTestCase {
+    func testHeightParsing() {
+        XCTAssertEqual(BodyMath.inches("5'11\""), 71)
+        XCTAssertEqual(BodyMath.inches("5 10"), 70)
+        XCTAssertEqual(BodyMath.inches("71"), 71)
+        XCTAssertEqual(BodyMath.inches("180 cm")!, 70.87, accuracy: 0.01)
+        XCTAssertNil(BodyMath.inches(""))
+    }
+
+    func testBMIAndNavy() {
+        XCTAssertEqual(BodyMath.bmi(lbs: 162, inches: 70), 23.24, accuracy: 0.01)
+        // Male 70 in, neck 15, waist 31: Navy ≈ 11.1%
+        XCTAssertEqual(BodyMath.navy(sex: .male, height: 70, neck: 15, waist: 31, hips: nil)!, 11.1, accuracy: 0.3)
+        XCTAssertNil(BodyMath.navy(sex: .male, height: 70, neck: 15, waist: 14, hips: nil))
+    }
+
+    func testFFMI() {
+        let f = BodyMath.ffmi(lbs: 162, inches: 70, bodyFat: 11)
+        XCTAssertEqual(f.raw, 20.7, accuracy: 0.2)
+    }
+
+    func testCombineWidensOnDisagreement() {
+        let c = BodyMath.combine([(10.8, 3), (11.5, 4)])!
+        XCTAssertEqual(c.value, 11.1, accuracy: 0.2)
+        let d = BodyMath.combine([(10, 2), (20, 2)])!
+        XCTAssertGreaterThanOrEqual(d.sd, 5)
+    }
+
+    func testPlans() {
+        let bulk = BodyPlan.make(mode: .bulk, sex: .male, lbs: 162, bodyFat: 11, tdee: 2600, trainingYears: 2)
+        XCTAssertGreaterThan(bulk.targetWeight, 162)
+        XCTAssertGreaterThan(bulk.calories, 2600)
+        XCTAssertGreaterThan(bulk.leanChange, 0)
+        let cut = BodyPlan.make(mode: .cut, sex: .male, lbs: 200, bodyFat: 20, tdee: 2800, trainingYears: 2)
+        XCTAssertLessThan(cut.targetWeight, 200)
+        XCTAssertLessThan(cut.calories, 2800)
+        XCTAssertEqual(cut.protein, 200)
+        // Gaining faster than planned lowers calories.
+        let fast = BodyPlan.make(mode: .bulk, sex: .male, lbs: 162, bodyFat: 11, tdee: 2600, trainingYears: 2, actualRate: 1.5)
+        XCTAssertLessThan(fast.calories, bulk.calories)
+    }
+
+    func testPhysique() {
+        let notes = Physique.review(best: ["Barbell Row": 190, "Overhead Press": 90], bodyweight: 162, years: 2, sex: .male,
+                                    shoulderToWaist: 1.41, sets: ["Shoulders": 6, "Back": 12], targetSets: 12)
+        XCTAssertEqual(notes.first { $0.muscle == "Back" }?.level, .strong)
+        XCTAssertEqual(notes.first { $0.muscle == "Shoulders" }?.level, .behind)
+        XCTAssertEqual(notes.first { $0.muscle == "Quads" }?.level, .unknown)
     }
 }

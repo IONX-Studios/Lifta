@@ -285,7 +285,7 @@ struct CheckInSheet: View {
                     }
                 }
                 Section {
-                    PhotoBatch(photos: $photos, defaultTag: muscles.first.flatMap { m in PhotoTag.all.first { $0 == m } } ?? "Front")
+                    PhotoBatch(photos: $photos, defaultTag: muscles.first.map(PhotoTag.forMuscle) ?? "Front", muscles: muscles)
                 } header: { Text("Progress photos") } footer: {
                     Text("Same spot, same light, same time of day makes the comparison fair.")
                 }
@@ -415,7 +415,8 @@ struct FinishSheet: View {
                     Section { HStack { Text("Longest rest"); Spacer(); Text("\(fmtTime(l.0)) on \(l.1)").foregroundStyle(.orange) } }
                 }
                 Section {
-                    PhotoBatch(photos: $photos, defaultTag: workout.sortedEntries.first.flatMap { e in PhotoTag.all.first { $0 == e.muscle } } ?? "Front")
+                    PhotoBatch(photos: $photos, defaultTag: workout.sortedEntries.first.map { PhotoTag.forMuscle($0.muscle) } ?? "Front",
+                               muscles: workout.sortedEntries.map(\.muscle))
                 } header: { Text("Photos · add now or later") } footer: {
                     Text("You can also add photos to this workout later from Progress › History.")
                 }
