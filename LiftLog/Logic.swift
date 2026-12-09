@@ -597,14 +597,15 @@ enum PoseScore {
             let hipX = [lh, rh].compactMap { $0?.x }.reduce(0, +) / Double(max([lh, rh].compactMap { $0 }.count, 1))
             let behind = facing != 0 && [lh, rh].contains { $0 != nil } && wrists.contains { ($0.x - hipX) * facing < -torso * 0.06 }
             let clasped = wrists.count == 2 && abs(wrists[0].x - wrists[1].x) < torso * 0.2
-            if let straight = a.max(), straight > 150, wristsLow, behind || clasped {
+            if let straight = a.max(), straight > 150, wristsLow, behind || clasped || wrists.count == 1 {
                 // Front arm straight down and hands clasped behind: side triceps.
                 return make("side-triceps", ["Side", "Triceps", "Shoulders", "Obliques"], 0.9)
             }
             if let bent = a.min(), bent < 120, wrists.contains(where: { $0.y < neckY && $0.y > neckY - torso * 0.8 }) {
                 return make("side-chest", ["Side", "Chest", "Shoulders", "Biceps", "Forearms"], 0.85)
             }
-            if wristsLow, (a.min() ?? 180) > 140 { return make("side", ["Side", "Shoulders", "Chest"], 0.25) }
+            // Relaxed side: both hands visible, hanging apart.
+            if wristsLow, wrists.count == 2, !clasped, (a.min() ?? 180) > 140 { return make("side", ["Side", "Shoulders", "Chest"], 0.25) }
             return make("side-other", ["Side"], 0.1)
         }
 
@@ -625,6 +626,12 @@ enum PoseScore {
             return make("abs-thigh", ["Front", "Abs", "Obliques"], 0.9)
         }
         if wrists.contains(where: { $0.y > neckY + torso * 0.15 && abs($0.x - midX) < sw * 0.3 }) { return reject("hand over face") }
+        // Turned three-quarters in a side triceps: one arm straight down, the other hand holding that wrist off to one side.
+        let elbowAngles = [angle(ls, le, lw), angle(rs, re, rw)].compactMap { $0 }
+        if wrists.count == 2, abs(wrists[0].x - wrists[1].x) < torso * 0.2, wrists.allSatisfy({ $0.y < neckY - torso * 0.5 }),
+           abs((wrists[0].x + wrists[1].x) / 2 - midX) > sw * 0.25, (elbowAngles.max() ?? 0) > 150 {
+            return make("side-triceps", ["Side", "Triceps", "Shoulders", "Obliques"], 0.9)
+        }
         // An arm reaching across the body (but not hands meeting in the middle).
         for (w, s) in [(lw, ls), (rw, rs)] {
             if let w, let s, (w.x - midX) * (s.x - midX) < 0, abs(w.x - midX) > sw * 0.25 { return reject("arm across body") }
@@ -632,15 +639,22 @@ enum PoseScore {
         if up, let a = le, let b = re, abs(a.y - neckY) < torso * 0.3, abs(b.y - neckY) < torso * 0.3 {
             return make("front-double", ["Front", "Biceps", "Shoulders", "Forearms", "Lats"], 1)
         }
-        if wrists.count == 2, wrists.allSatisfy({ abs($0.x - midX) < sw * 0.35 && $0.y < neckY }),
-           let a = le, let b = re, abs(a.x - midX) > abs(wrists[0].x - midX), abs(b.x - midX) > abs(wrists[1].x - midX) {
+        // Most muscular: fists together low in front, elbows out. A fist cut off by the frame edge still counts.
+        if !wrists.isEmpty, wrists.allSatisfy({ abs($0.x - midX) < sw * 0.35 && $0.y < neckY - torso * 0.25 }),
+           let a = le, let b = re, wrists.allSatisfy({ abs(a.x - midX) > abs($0.x - midX) && abs(b.x - midX) > abs($0.x - midX) }),
+           (elbowAngles.min() ?? 180) < 165 {
             return make("front-crab", ["Front", "Chest", "Shoulders", "Traps", "Triceps", "Forearms"], 0.9)
         }
         if let a = le, let b = re, let sl = ls, let sr = rs, abs(a.x - midX) > abs(sl.x - midX) * 1.15, abs(b.x - midX) > abs(sr.x - midX) * 1.15,
            let hy = hipY, wrists.count == 2, wrists.allSatisfy({ abs($0.y - hy) < torso * 0.35 }) {
             return make("front-spread", ["Front", "Lats", "Shoulders", "Chest"], 0.8)
         }
-        if armsDown && level > 0.5 && torsoClear { return make("front", ["Front", "Chest", "Shoulders", "Traps"], 0.25) }
+        // Relaxed front: both hands hanging by your sides at the same height, not reaching.
+        if armsDown && level > 0.5 && torsoClear, let a = ls, let b = rs, wrists.count == 2,
+           abs(wrists[0].y - wrists[1].y) < torso * 0.12,
+           [(lw, a), (rw, b)].allSatisfy({ w, s in w.map { abs($0.x - s.x) < sw * 0.3 } ?? false }) {
+            return make("front", ["Front", "Chest", "Shoulders", "Traps"], 0.25)
+        }
         return make("front-other", ["Front"], 0.1)
     }
 

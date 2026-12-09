@@ -18,7 +18,8 @@ for (i, f) in a.frames.enumerated() {
     rows.append(["t": (f.time * 100).rounded() / 100, "label": r?.label ?? "none", "rejected": r?.rejected ?? "",
                  "tags": r?.tags ?? [], "flex": r?.flex ?? 0, "conf": ((r?.quality ?? 0) * 100).rounded() / 100,
                  "framing": ((r?.framing ?? 0) * 100).rounded() / 100, "sharp": (f.sharp * 100).rounded() / 100,
-                 "light": (f.light * 100).rounded() / 100, "score": (sc[i] * 100).rounded() / 100])
+                 "light": (f.light * 100).rounded() / 100, "score": (sc[i] * 100).rounded() / 100,
+                 "pts": (r?.points ?? [:]).mapValues { $0.map { ($0 * 100).rounded() / 100 } }])
     if let d = f.thumb { try? d.write(to: out.appendingPathComponent(String(format: "frame-%03d.jpg", i))) }
 }
 let picks = PoseEngine.suggest(a.frames, focus: focus, windows: [])

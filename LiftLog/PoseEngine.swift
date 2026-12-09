@@ -184,6 +184,9 @@ enum PoseEngine {
         var best: [String: Int] = [:]
         for i in frames.indices where sc[i] >= 0.45 {
             guard let label = frames[i].read?.label else { continue }
+            // Only poses you actually held (a neighbouring frame shows the same pose), not a moment passing through.
+            let held = [i - 1, i + 1].contains { frames.indices.contains($0) && frames[$0].read?.label == label }
+            if !held { continue }
             if (frames[i].read?.flex ?? 0) < 0.6 && label.contains("-") { continue }
             if sc[i] > (best[label].map { sc[$0] } ?? 0) { best[label] = i }
         }
