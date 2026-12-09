@@ -139,3 +139,36 @@ final class V4Tests: XCTestCase {
         XCTAssertEqual(activeMinutes(sets, start: start, end: nil), 61)
     }
 }
+
+import SwiftData
+
+final class BackupTests: XCTestCase {
+    @MainActor private func container() throws -> ModelContainer {
+        try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self, WorkoutExercise.self, SetLog.self,
+                           BodyLog.self, MuscleFeedback.self, Measurement.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    }
+
+    @MainActor func testExportThenRestoreAddsOnlyMissing() throws {
+        let a = try container().mainContext
+        let ex = Exercise("Test Press", "Chest", "Barbell", rest: 90, compound: true, pattern: "bench")
+        a.insert(ex)
+        let w = Workout(name: "Push", gymName: "Gym", planName: nil)
+        w.end = .now
+        a.insert(w)
+        let e = WorkoutExercise(ex, order: 0)
+        a.insert(e); w.entries.append(e)
+        let s = SetLog(order: 0, weight: 135, reps: 8, rir: 1); s.done = true
+        a.insert(s); e.sets.append(s)
+        a.insert(BodyLog(weight: 180, photo: nil))
+        try a.save()
+        let url = try Backup.write(a)
+
+        let b = try container().mainContext
+        _ = try Backup.restore(url, b)
+        _ = try Backup.restore(url, b) // second time adds nothing
+        let ws = Store.all(Workout.self, b)
+        XCTAssertEqual(ws.count, 1)
+        XCTAssertEqual(ws.first?.allSets.first?.weight, 135)
+        XCTAssertEqual(Store.all(BodyLog.self, b).count, 1)
+    }
+}

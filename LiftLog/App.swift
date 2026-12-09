@@ -11,6 +11,11 @@ struct LiftLogApp: App {
         Seed.ifNeeded(container.mainContext)
         PhoneSync.shared.start(container: container, timer: timer)
         Places.shared.start()
+        RestIntent.handler = { change in
+            let t = AppState.timer
+            if change == 0 { t.stop() } else if t.isRunning { t.setTarget(t.target + change) }
+            LiveRest.sync(AppState.active, timer: t)
+        }
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }

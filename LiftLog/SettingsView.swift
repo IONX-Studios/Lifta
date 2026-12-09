@@ -1,4 +1,5 @@
 import CoreLocation
+import UniformTypeIdentifiers
 import SwiftData
 import SwiftUI
 
@@ -13,6 +14,8 @@ struct SettingsView: View {
     @State private var healthNote: String?
     @State private var backup: URL?
     @State private var backupError: String?
+    @State private var importing = false
+    @State private var importNote: String?
 
     var body: some View {
         NavigationStack {
@@ -76,8 +79,15 @@ struct SettingsView: View {
                     } else {
                         ProgressView()
                     }
+                    Button { importing = true } label: { Label("Restore from backup", systemImage: "square.and.arrow.down") }
                 } header: { Text("Backup") } footer: {
-                    Text("A file with every workout, set, weigh-in, measurement and plan. Save it to Files or iCloud Drive. Photos aren't included.")
+                    Text(importNote ?? "A file with every workout, set, weigh-in, measurement and plan. Save it to Files or iCloud Drive. Photos aren't included. Restoring only adds what's missing; it never deletes.")
+                }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+                do { importNote = try Backup.restore(result.get(), ctx) } catch {
+                    print("Backup: restore failed: \(error)")
+                    importNote = "Couldn't read that file: \(error.localizedDescription)"
                 }
             }
             .navigationTitle("Settings")

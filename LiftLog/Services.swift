@@ -261,4 +261,78 @@ enum Backup {
         try enc.encode(f).write(to: url)
         return url
     }
+
+    /// Adds what's in a backup file and isn't on this phone yet. Never deletes or overwrites. Returns a summary.
+    @MainActor static func restore(_ url: URL, _ ctx: ModelContext) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let f = try dec.decode(File.self, from: Data(contentsOf: url))
+        func key(_ d: Date) -> Int { Int(d.timeIntervalSince1970.rounded()) }
+
+        var lib = Store.library(ctx)
+        let pattern = ["Chest": "bench", "Back": "pull", "Shoulders": "raise", "Quads": "squat", "Hamstrings": "hinge", "Triceps": "push", "Biceps": "curl"]
+        let haveWorkouts = Set(Store.all(Workout.self, ctx).map { key($0.start) })
+        var workouts = 0
+        for w in f.workouts where !haveWorkouts.contains(key(w.start)) {
+            let wk = Workout(name: w.name, gymName: w.gym, planName: w.plan)
+            wk.start = w.start
+            wk.end = w.end
+            wk.pump = w.pump
+            ctx.insert(wk)
+            for (i, e) in w.exercises.enumerated() {
+                let ex: Exercise
+                if let have = lib[e.name] { ex = have } else {
+                    ex = Exercise(e.name, e.muscle, e.equipment, rest: 90, compound: false, pattern: pattern[e.muscle] ?? "curl")
+                    ex.isCustom = true
+                    ctx.insert(ex)
+                    lib[e.name] = ex
+                }
+                let we = WorkoutExercise(ex, order: i)
+                ctx.insert(we)
+                wk.entries.append(we)
+                for s in e.sets {
+                    let l = SetLog(order: s.order, weight: s.weight, reps: s.reps, rir: s.rir)
+                    l.kind = s.kind
+                    l.done = s.done
+                    l.doneAt = s.doneAt
+                    l.restTaken = s.rest
+                    ctx.insert(l)
+                    we.sets.append(l)
+                }
+            }
+            workouts += 1
+        }
+
+        let haveWeights = Set(Store.all(BodyLog.self, ctx).filter { $0.weight != nil }.map { key($0.date) })
+        var weights = 0
+        for b in f.body where b.weight != nil && !haveWeights.contains(key(b.date)) {
+            let l = BodyLog(weight: b.weight, photo: nil, tag: b.tag)
+            l.date = b.date
+            ctx.insert(l)
+            weights += 1
+        }
+
+        let haveMeasures = Set(Store.all(Measurement.self, ctx).map { "\($0.name)\(key($0.date))" })
+        var measures = 0
+        for m in f.measurements where !haveMeasures.contains("\(m.name)\(key(m.date))") {
+            ctx.insert(Measurement(name: m.name, value: m.value, date: m.date))
+            measures += 1
+        }
+
+        let havePlans = Set(Store.all(Plan.self, ctx).map(\.name))
+        var plans = 0
+        for p in f.plans where !havePlans.contains(p.name) {
+            let plan = Plan(name: p.name, isCustom: true)
+            ctx.insert(plan)
+            for (i, item) in p.items.enumerated() {
+                let parts = item.components(separatedBy: " × ")
+                plan.items.append(PlanItem(exerciseName: parts[0], sets: Int(parts.last ?? "") ?? 3, order: i))
+            }
+            plans += 1
+        }
+        try ctx.save()
+        return "Added \(workouts) workouts, \(weights) weigh-ins, \(measures) measurements and \(plans) plans. Anything already on this phone was skipped."
+    }
 }

@@ -8,9 +8,25 @@ import UserNotifications
     var target = 90
     var isRunning: Bool { start != nil }
 
-    func begin(_ seconds: Int) { start = .now; target = seconds; schedule() }
-    func stop() { start = nil; UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"]) }
-    func setTarget(_ s: Int) { target = max(15, s); schedule() }
+    /// Restores a rest that was running when the app was closed.
+    init() {
+        let d = UserDefaults.standard
+        if d.double(forKey: "rest.start") > 0 { start = Date(timeIntervalSince1970: d.double(forKey: "rest.start")) }
+        if d.integer(forKey: "rest.target") > 0 { target = d.integer(forKey: "rest.target") }
+    }
+
+    func begin(_ seconds: Int) { start = .now; target = seconds; schedule(); persist() }
+    func stop() {
+        start = nil
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"])
+        persist()
+    }
+    func setTarget(_ s: Int) { target = max(15, s); schedule(); persist() }
+
+    private func persist() {
+        UserDefaults.standard.set(start?.timeIntervalSince1970 ?? 0, forKey: "rest.start")
+        UserDefaults.standard.set(target, forKey: "rest.target")
+    }
     func elapsed(at d: Date) -> Int { start.map { Int(d.timeIntervalSince($0)) } ?? 0 }
     func remaining(at d: Date) -> Int { target - elapsed(at: d) }
 

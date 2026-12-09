@@ -26,9 +26,10 @@ struct RestLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(ctx.state.exercise).font(.headline).lineLimit(1)
                         Text(ctx.state.detail).font(.caption).foregroundStyle(.secondary)
+                        if restRange(ctx.state) != nil { RestButtons() }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -57,6 +58,19 @@ private func restRange(_ s: RestAttributes.ContentState) -> ClosedRange<Date>? {
     return a...b
 }
 
+private struct RestButtons: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(intent: RestIntent(change: -15)) { Text("−15s").frame(maxWidth: .infinity) }
+            Button(intent: RestIntent(change: 15)) { Text("+15s").frame(maxWidth: .infinity) }
+            Button(intent: RestIntent(change: 0)) { Text("Skip").frame(maxWidth: .infinity) }
+        }
+        .font(.caption.bold())
+        .buttonStyle(.bordered)
+        .tint(.red)
+    }
+}
+
 private struct LockView: View {
     let state: RestAttributes.ContentState
     let workout: String
@@ -75,6 +89,7 @@ private struct LockView: View {
                 ProgressView(timerInterval: range, countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }.tint(.red)
             }
             Text("\(restRange(state) == nil ? "Now" : "Next"): \(state.exercise) · \(state.detail)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if restRange(state) != nil { RestButtons() }
         }
         .foregroundStyle(.white)
     }

@@ -36,7 +36,7 @@ targets:
   LiftLogWidget:
     type: app-extension
     platform: iOS
-    sources: [LiftLogWidget, Shared/RestActivity.swift]
+    sources: [LiftLogWidget, Shared/RestActivity.swift, Shared/RestIntent.swift]
     info:
       path: LiftLogWidget/Info.plist
       properties:
