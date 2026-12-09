@@ -86,6 +86,8 @@ struct PhotoBatch: View {
     /// Picked videos, opened one after another in the frame picker.
     @State private var videos: [PhotosPickerItem] = []
     @State private var video: VideoJob?
+    @State private var videoCount = 0
+    @State private var videoDone = 0
 
     var body: some View {
             if showAdded && !added.isEmpty {
@@ -118,12 +120,17 @@ struct PhotoBatch: View {
             Task {
                 var ps: [PendingPhoto] = []
                 for i in new {
-                    if i.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) { videos.append(i); continue }
+                    if i.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                        if videos.isEmpty && video == nil { videoCount = 0; videoDone = 0 }
+                        videos.append(i); videoCount += 1
+                        continue
+                    }
                     if let d = try? await i.loadTransferable(type: Data.self) {
                         let jpeg = UIImage(data: d)?.jpegData(compressionQuality: 0.7) ?? d
-                        let read = UIImage(data: jpeg).flatMap(VideoFrames.read(ui:))
+                        let ui = UIImage(data: jpeg)
+                        let read = ui.flatMap(VideoFrames.read(ui:))
                         ps.append(PendingPhoto(data: jpeg, tags: read.flatMap { $0.rejected == nil && !$0.tags.isEmpty ? $0.tags : nil } ?? [defaultTag],
-                                               date: Store.photoDate(d) ?? .now, score: read.map { $0.flex * 0.6 + $0.quality * 0.4 } ?? 0,
+                                               date: Store.photoDate(d) ?? .now, score: ui?.cgImage.map { PoseEngine.stillScore($0, read) } ?? 0,
                                                pose: read?.label.isEmpty == false ? read?.label : nil, assetID: i.itemIdentifier))
                     }
                 }
@@ -154,7 +161,8 @@ struct PhotoBatch: View {
     private func nextVideo() {
         guard video == nil, !videos.isEmpty else { return }
         let item = videos.removeFirst()
-        video = VideoJob(item: item, url: nil, windows: [], progress: videos.isEmpty ? nil : "\(videos.count) more after this")
+        videoDone += 1
+        video = VideoJob(item: item, url: nil, windows: [], progress: videoCount > 1 ? "\(videoDone) of \(videoCount)" : nil)
     }
 }
 
@@ -167,11 +175,6 @@ struct VideoJob: Identifiable {
     let progress: String?
 }
 
-struct PoseWindow: Equatable {
-    let pose: PhysiquePose
-    let from: Double
-    let to: Double
-}
 
 struct Movie: Transferable {
     let url: URL
@@ -182,22 +185,6 @@ struct Movie: Transferable {
             return Movie(url: dst)
         }
     }
-}
-
-struct FrameInfo {
-    let time: Double
-    let read: PoseRead?
-    /// Small JPEG for instant scrubbing.
-    let thumb: Data?
-}
-
-struct FrameSuggestion {
-    let time: Double
-    let tags: [String]
-    let score: Double
-    let pose: String?
-    /// Shows a muscle you trained (or was asked for in a guided video); kept by default.
-    let relevant: Bool
 }
 
 /// Pick a video (or a guided recording): one suggested frame per pose you hit, or scrub and keep your own.
@@ -275,7 +262,7 @@ struct VideoFramesSheet: View {
                 }
                 if url != nil { Section { scrubber } header: { Text("Scrub to pick your own") } }
                 if !kept.isEmpty {
-                    Section("Saved from scrubbing") {
+                    Section("Saved while scrubbing · \(kept.count)") {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(kept) { p in
@@ -291,16 +278,17 @@ struct VideoFramesSheet: View {
                     }
                 }
             }
-            .navigationTitle(progress.map { "Video · \($0)" } ?? (windows.isEmpty ? "Photos from video" : "Your posing video"))
+            .navigationTitle(progress.map { "Video \($0)" } ?? (windows.isEmpty ? "Photos from video" : "Your posing video"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(kept.isEmpty ? "Cancel" : "Done") { cleanUp(); dismiss() } }
+                if kept.isEmpty { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cleanUp(); dismiss() } } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save \(chosen.count)") {
+                    // Counts everything: ticked suggestions plus frames already saved while scrubbing.
+                    Button(chosen.count + kept.count == 0 ? "Close" : "Save \(chosen.count + kept.count)") {
                         onPick(chosen)
-                        if assetID != nil { askDelete = true } else { cleanUp(); dismiss() }
+                        if assetID != nil && chosen.count + kept.count > 0 { askDelete = true } else { cleanUp(); dismiss() }
                     }
-                    .disabled(chosen.isEmpty)
+                    .bold()
                 }
             }
             .alert("Delete the video?", isPresented: $askDelete) {
@@ -462,73 +450,16 @@ struct VideoFramesSheet: View {
     }
 }
 
+/// UIKit wrappers around PoseEngine.
 enum VideoFrames {
-    /// Reads poses about 4 times a second (fast pose changes still get caught) and keeps small frames for scrubbing.
-    static func analyze(_ url: URL) async -> (duration: Double, frames: [FrameInfo], date: Date?) {
-        let asset = AVURLAsset(url: url)
-        guard let dur = try? await asset.load(.duration), dur.seconds > 0 else { return (0, [], nil) }
-        let date = try? await asset.load(.creationDate)?.load(.dateValue)
-        let gen = generator(asset, size: 480)
-        let n = min(160, max(12, Int(dur.seconds * 4)))
-        let times = (0..<n).map { CMTime(seconds: dur.seconds * (Double($0) + 0.5) / Double(n), preferredTimescale: 600) }
-        var out: [FrameInfo] = []
-        for await r in gen.images(for: times) {
-            switch r {
-            case .success(requestedTime: let t, image: let img, actualTime: _):
-                out.append(FrameInfo(time: t.seconds, read: read(img), thumb: UIImage(cgImage: img).jpegData(compressionQuality: 0.5)))
-            case .failure(requestedTime: let t, error: let e):
-                print("VideoFrames: frame at \(t.seconds)s failed: \(e)")
-            }
-        }
-        return (dur.seconds, out.sorted { $0.time < $1.time }, date ?? nil)
-    }
+    static func analyze(_ url: URL) async -> (duration: Double, frames: [FrameInfo], date: Date?) { await PoseEngine.analyze(url) }
 
     static func image(_ url: URL, at t: Double, size: CGFloat) async -> UIImage? {
-        let gen = generator(AVURLAsset(url: url), size: size)
-        guard let img = try? await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image else { return nil }
-        return UIImage(cgImage: img)
+        await PoseEngine.image(url, at: t, size: size).map { UIImage(cgImage: $0) }
     }
 
-    private static func generator(_ asset: AVAsset, size: CGFloat) -> AVAssetImageGenerator {
-        let gen = AVAssetImageGenerator(asset: asset)
-        gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: size, height: size)
-        let tol = CMTime(seconds: 0.08, preferredTimescale: 600)
-        gen.requestedTimeToleranceBefore = tol
-        gen.requestedTimeToleranceAfter = tol
-        return gen
-    }
-
-    /// One frame per distinct pose. Guided videos: the best frame inside each pose's time window.
     static func suggest(_ frames: [FrameInfo], focus: [String], windows: [PoseWindow]) -> [FrameSuggestion] {
-        func score(_ r: PoseRead) -> Double { r.flex * 0.5 + r.quality * 0.5 }
-        if !windows.isEmpty {
-            return windows.compactMap { w in
-                let inside = frames.filter { $0.time >= w.from + 0.4 && $0.time <= w.to }
-                let ok = inside.filter { $0.read?.rejected == nil && $0.read != nil }
-                let match = ok.filter { $0.read?.label == w.pose.id }
-                guard let best = (match.isEmpty ? ok : match).max(by: { score($0.read!) < score($1.read!) }) ?? inside.last else { return nil }
-                let legs = best.read?.tags.contains("Legs") == true ? ["Legs"] : []
-                return FrameSuggestion(time: best.time, tags: w.pose.tags + legs, score: best.read.map(score) ?? 0, pose: w.pose.id, relevant: true)
-            }
-        }
-        var best: [String: (frame: FrameInfo, score: Double)] = [:]
-        for (i, f) in frames.enumerated() {
-            guard let r = f.read, r.rejected == nil, !r.label.isEmpty else { continue }
-            if r.label.contains("-") && r.flex < 0.6 { continue }
-            // A pose held across neighbouring frames is less likely to be motion blur.
-            let held = [i - 1, i + 1].contains { frames.indices.contains($0) && frames[$0].read?.label == r.label }
-            let s = score(r) + (held ? 0.1 : 0)
-            if s > (best[r.label]?.score ?? 0) { best[r.label] = (f, s) }
-        }
-        let want = Set(focus)
-        return best.map { label, b in
-            let tags = b.frame.read?.tags ?? []
-            return FrameSuggestion(time: b.frame.time, tags: tags, score: min(b.score, 1), pose: label,
-                                   relevant: want.isEmpty || !want.isDisjoint(with: tags) || !label.contains("-"))
-        }
-        .sorted { ($0.relevant ? 0 : 1, -$0.score) < ($1.relevant ? 0 : 1, -$1.score) }
-        .prefix(8).map { $0 }
+        PoseEngine.suggest(frames, focus: focus, windows: windows)
     }
 
     /// Still photo, respecting its orientation.
@@ -544,26 +475,7 @@ enum VideoFrames {
         case .rightMirrored: .rightMirrored
         default: .up
         }
-        return read(cg, orientation: o)
-    }
-
-    static func read(_ img: CGImage, orientation: CGImagePropertyOrientation = .up) -> PoseRead? {
-        let req = VNDetectHumanBodyPoseRequest()
-        do { try VNImageRequestHandler(cgImage: img, orientation: orientation, options: [:]).perform([req]) } catch { print("VideoFrames: pose failed: \(error)"); return nil }
-        guard let obs = req.results?.max(by: { $0.confidence < $1.confidence }), let pts = try? obs.recognizedPoints(.all) else { return nil }
-        let names: [(VNHumanBodyPoseObservation.JointName, String)] = [
-            (.nose, "head_joint"), (.leftEye, "left_eye_joint"), (.rightEye, "right_eye_joint"), (.neck, "neck_1_joint"),
-            (.leftShoulder, "left_shoulder_1_joint"), (.rightShoulder, "right_shoulder_1_joint"),
-            (.leftElbow, "left_forearm_joint"), (.rightElbow, "right_forearm_joint"),
-            (.leftWrist, "left_hand_joint"), (.rightWrist, "right_hand_joint"),
-            (.leftHip, "left_upLeg_joint"), (.rightHip, "right_upLeg_joint"),
-            (.leftKnee, "left_leg_joint"), (.rightKnee, "right_leg_joint"),
-            (.leftAnkle, "left_foot_joint"), (.rightAnkle, "right_foot_joint")]
-        var joints: [String: PoseScore.Joint] = [:]
-        for (j, key) in names {
-            if let p = pts[j], p.confidence > 0.3 { joints[key] = (Double(p.location.x), Double(p.location.y), Double(p.confidence)) }
-        }
-        return PoseScore.read(joints)
+        return PoseEngine.read(cg, orientation: o)
     }
 }
 

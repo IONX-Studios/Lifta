@@ -495,15 +495,36 @@ enum Physique {
     }
 }
 
+// MARK: - Photo tags
+
+enum PhotoTag {
+    /// Views first, then muscles, then the broad groups older photos used.
+    static let all = ["Front", "Side", "Back", "Chest", "Shoulders", "Traps", "Lats", "Biceps", "Triceps", "Forearms",
+                      "Abs", "Obliques", "Glutes", "Quads", "Hamstrings", "Calves", "Arms", "Legs"]
+    static let groups: [String: Set<String>] = ["Arms": ["Biceps", "Triceps", "Forearms"], "Legs": ["Quads", "Hamstrings", "Glutes", "Calves"],
+                                                "Back": ["Lats", "Traps"]]
+    /// Photo tag for a trained muscle.
+    static func forMuscle(_ m: String) -> String { m }
+    /// Does a photo with these tags belong under `filter`? Broad filters include their muscles.
+    static func matches(_ tags: [String], _ filter: String) -> Bool {
+        tags.contains(filter) || !(groups[filter] ?? []).isDisjoint(with: tags)
+    }
+}
+
 // MARK: - Pose reading for progress photos
 
-/// What a frame shows. Input: joint name → (x, y, confidence), Vision coordinates (y points up), visible joints only.
+/// What a frame shows. Input: joint name → (x, y, confidence), Vision coordinates (0–1, y points up), visible joints only.
 struct PoseRead: Equatable {
-    var label: String          // e.g. "front-crab", "side-triceps"; "" when rejected
+    var label: String          // a PhysiquePose id; "front-other" etc. for in-between moments; "" when rejected
     var tags: [String]
     var flex: Double           // 0 relaxed … 1 hard flex
-    var quality: Double        // landmark confidence
+    var quality: Double        // landmark confidence 0–1
+    var framing: Double = 0    // whole body part in frame, head not cut off, big enough, centred, level
     var rejected: String?
+    var points: [String: [Double]] = [:]
+
+    /// A named pose worth suggesting (not an in-between moment).
+    var isPose: Bool { rejected == nil && !label.isEmpty && !label.hasSuffix("-other") }
 }
 
 enum PoseScore {
@@ -512,63 +533,96 @@ enum PoseScore {
     static func read(_ j: [String: Joint]) -> PoseRead? {
         let ls = j["left_shoulder_1_joint"], rs = j["right_shoulder_1_joint"]
         guard let anyS = ls ?? rs else { return nil }
-        let quality = { () -> Double in
-            let cs = ["left_shoulder_1_joint", "right_shoulder_1_joint", "left_forearm_joint", "right_forearm_joint", "left_hand_joint", "right_hand_joint"]
-                .compactMap { j[$0]?.c }
-            return cs.reduce(0, +) / 6
-        }()
+        let keys = ["left_shoulder_1_joint", "right_shoulder_1_joint", "left_forearm_joint", "right_forearm_joint",
+                    "left_hand_joint", "right_hand_joint", "left_upLeg_joint", "right_upLeg_joint"]
+        let quality = keys.compactMap { j[$0]?.c }.reduce(0, +) / Double(keys.count)
         let face = max(j["head_joint"]?.c ?? 0, j["left_eye_joint"]?.c ?? 0, j["right_eye_joint"]?.c ?? 0)
         let lh = j["left_upLeg_joint"], rh = j["right_upLeg_joint"]
         let lw = j["left_hand_joint"], rw = j["right_hand_joint"], le = j["left_forearm_joint"], re = j["right_forearm_joint"]
-        let legs = (j["left_leg_joint"] != nil || j["right_leg_joint"] != nil) && (j["left_foot_joint"] != nil || j["right_foot_joint"] != nil)
+        let legs = (j["left_leg_joint"] != nil || j["right_leg_joint"] != nil)
+        let ankles = j["left_foot_joint"] != nil || j["right_foot_joint"] != nil
         let neckY = ls.flatMap { a in rs.map { (a.y + $0.y) / 2 } } ?? anyS.y
         let midX = ls.flatMap { a in rs.map { (a.x + $0.x) / 2 } } ?? anyS.x
         let hipY = [lh, rh].compactMap { $0?.y }.min()
         let torso = hipY.map { max(neckY - $0, 0.05) } ?? 0.3
         let sw = ls.flatMap { a in rs.map { abs(a.x - $0.x) } } ?? 0
         let hipW = lh.flatMap { a in rh.map { abs(a.x - $0.x) } } ?? 0
-        func reject(_ why: String) -> PoseRead { PoseRead(label: "", tags: [], flex: 0, quality: quality, rejected: why) }
+        let wrists = [lw, rw].compactMap { $0 }
+        let points = j.mapValues { [$0.x, $0.y] }
+
+        // Framing: everything important inside the picture, head not cut off, body big enough and centred.
+        let important = ["head_joint", "left_shoulder_1_joint", "right_shoulder_1_joint", "left_upLeg_joint", "right_upLeg_joint"].compactMap { j[$0] }
+        let inside = important.allSatisfy { (0.03...0.97).contains($0.x) && (0.03...0.97).contains($0.y) }
+        let headRoom = (j["head_joint"]?.y ?? (neckY + 0.12)) < 0.93
+        let size = min(torso / 0.3, 1)
+        let centred = 1 - min(abs(midX - 0.5) / 0.35, 1)
+        let level = ls.flatMap { a in rs.map { 1 - min(abs(a.y - $0.y) / max(torso * 0.15, 0.01), 1) } } ?? 0.5
+        let framing = (inside ? 0.3 : 0) + (headRoom ? 0.2 : 0) + 0.2 * size + 0.15 * centred + 0.15 * level
+
+        // Torso clear: hips in frame and no hand over the stomach, so abs and obliques actually show.
+        let torsoClear: Bool = {
+            guard let hipY, let a = ls, let b = rs else { return false }
+            let x0 = min(a.x, b.x) + sw * 0.15, x1 = max(a.x, b.x) - sw * 0.15
+            return !wrists.contains { (x0...x1).contains($0.x) && $0.y > hipY && $0.y < neckY - torso * 0.1 }
+        }()
+
+        func make(_ label: String, _ tags: [String], _ flex: Double) -> PoseRead {
+            var t = tags
+            if label.hasPrefix("front") && torsoClear && label != "front-crab" { t += ["Abs", "Obliques"] }
+            if legs { t += label.hasPrefix("back") ? ["Hamstrings", "Glutes"] : ["Quads"] }
+            if ankles { t.append("Calves") }
+            var seen = Set<String>()
+            return PoseRead(label: label, tags: t.filter { seen.insert($0).inserted }, flex: flex, quality: quality,
+                            framing: framing, rejected: nil, points: points)
+        }
+        func reject(_ why: String) -> PoseRead {
+            PoseRead(label: "", tags: [], flex: 0, quality: quality, framing: framing, rejected: why, points: points)
+        }
         func angle(_ a: Joint?, _ b: Joint?, _ c: Joint?) -> Double? {
             guard let a, let b, let c else { return nil }
             let v1 = (a.x - b.x, a.y - b.y), v2 = (c.x - b.x, c.y - b.y)
             let d = (v1.0 * v1.0 + v1.1 * v1.1).squareRoot() * (v2.0 * v2.0 + v2.1 * v2.1).squareRoot()
             return d > 0 ? acos(max(-1, min(1, (v1.0 * v2.0 + v1.1 * v2.1) / d))) * 180 / .pi : nil
         }
-        var legTags: [String] { legs ? ["Legs"] : [] }
 
         let square = sw / torso >= 0.55
         // One shoulder hidden but hips still square to the camera: an arm is in the way, not a side pose.
-        if ls == nil || rs == nil {
-            if hipW / torso >= 0.3 { return reject("arm blocking a shoulder") }
-        }
-        let side = !square
+        if (ls == nil || rs == nil) && hipW / torso >= 0.3 { return reject("arm blocking a shoulder") }
 
-        if side {
+        if !square {
             let a = [angle(ls, le, lw), angle(rs, re, rw)].compactMap { $0 }
-            let wristsLow = [lw, rw].compactMap { $0 }.allSatisfy { $0.y < neckY - torso * 0.3 }
-            if let straight = a.max(), straight > 150, wristsLow {
-                return PoseRead(label: "side-triceps", tags: ["Side", "Triceps", "Shoulders"] + legTags, flex: 0.9, quality: quality, rejected: nil)
+            let wristsLow = wrists.allSatisfy { $0.y < neckY - torso * 0.3 }
+            // Which way you face (nose ahead of the shoulders), and whether a hand sits behind the hips.
+            let facing: Double = j["head_joint"].map { $0.x < midX ? -1 : 1 } ?? 0
+            let hipX = [lh, rh].compactMap { $0?.x }.reduce(0, +) / Double(max([lh, rh].compactMap { $0 }.count, 1))
+            let behind = facing != 0 && [lh, rh].contains { $0 != nil } && wrists.contains { ($0.x - hipX) * facing < -torso * 0.06 }
+            let clasped = wrists.count == 2 && abs(wrists[0].x - wrists[1].x) < torso * 0.2
+            if let straight = a.max(), straight > 150, wristsLow, behind || clasped {
+                // Front arm straight down and hands clasped behind: side triceps.
+                return make("side-triceps", ["Side", "Triceps", "Shoulders", "Obliques"], 0.9)
             }
-            if let bent = a.min(), bent < 120 {
-                return PoseRead(label: "side-chest", tags: ["Side", "Chest", "Biceps", "Shoulders"] + legTags, flex: 0.85, quality: quality, rejected: nil)
+            if let bent = a.min(), bent < 120, wrists.contains(where: { $0.y < neckY && $0.y > neckY - torso * 0.8 }) {
+                return make("side-chest", ["Side", "Chest", "Shoulders", "Biceps", "Forearms"], 0.85)
             }
-            return PoseRead(label: "side", tags: ["Side"] + legTags, flex: 0.3, quality: quality, rejected: nil)
+            if wristsLow, (a.min() ?? 180) > 140 { return make("side", ["Side", "Shoulders", "Chest"], 0.25) }
+            return make("side-other", ["Side"], 0.1)
         }
 
-        let wrists = [lw, rw].compactMap { $0 }
         let up = wrists.count == 2 && wrists.allSatisfy { $0.y > neckY }
+        let armsDown = wrists.count == 2 && wrists.allSatisfy { $0.y < (hipY ?? neckY - torso) + torso * 0.2 }
         if face < 0.3 {
             // No face: either a back pose, or a hand over the face.
             if wrists.contains(where: { $0.y > neckY && abs($0.x - midX) < sw * 0.45 }) { return reject("hand over face") }
-            return up ? PoseRead(label: "back-double", tags: ["Back", "Biceps", "Shoulders"] + legTags, flex: 1, quality: quality, rejected: nil)
-                      : PoseRead(label: "back", tags: ["Back"] + legTags, flex: 0.4, quality: quality, rejected: nil)
+            if up { return make("back-double", ["Back", "Lats", "Traps", "Shoulders", "Biceps"], 1) }
+            if armsDown && level > 0.5 { return make("back", ["Back", "Lats", "Traps"], 0.35) }
+            return make("back-other", ["Back"], 0.1)
         }
         // Hands behind the head with both elbows high and wide: abs and thigh, not a hand over the face.
         // (Double biceps differs: elbows sit at shoulder height and the fists are well above them.)
         if up, let a = le, let b = re, a.y > neckY + torso * 0.15, b.y > neckY + torso * 0.15,
            abs(a.x - midX) > sw * 0.5, abs(b.x - midX) > sw * 0.5,
            wrists.allSatisfy({ abs($0.x - midX) < sw * 0.5 && $0.y - min(a.y, b.y) < torso * 0.15 }) {
-            return PoseRead(label: "abs-thigh", tags: ["Front", "Abs"] + legTags, flex: 0.9, quality: quality, rejected: nil)
+            return make("abs-thigh", ["Front", "Abs", "Obliques"], 0.9)
         }
         if wrists.contains(where: { $0.y > neckY + torso * 0.15 && abs($0.x - midX) < sw * 0.3 }) { return reject("hand over face") }
         // An arm reaching across the body (but not hands meeting in the middle).
@@ -576,16 +630,34 @@ enum PoseScore {
             if let w, let s, (w.x - midX) * (s.x - midX) < 0, abs(w.x - midX) > sw * 0.25 { return reject("arm across body") }
         }
         if up, let a = le, let b = re, abs(a.y - neckY) < torso * 0.3, abs(b.y - neckY) < torso * 0.3 {
-            return PoseRead(label: "front-double", tags: ["Front", "Biceps", "Shoulders"] + legTags, flex: 1, quality: quality, rejected: nil)
+            return make("front-double", ["Front", "Biceps", "Shoulders", "Forearms", "Lats"], 1)
         }
         if wrists.count == 2, wrists.allSatisfy({ abs($0.x - midX) < sw * 0.35 && $0.y < neckY }),
            let a = le, let b = re, abs(a.x - midX) > abs(wrists[0].x - midX), abs(b.x - midX) > abs(wrists[1].x - midX) {
-            return PoseRead(label: "front-crab", tags: ["Front", "Chest", "Shoulders", "Triceps"] + legTags, flex: 0.9, quality: quality, rejected: nil)
+            return make("front-crab", ["Front", "Chest", "Shoulders", "Traps", "Triceps", "Forearms"], 0.9)
         }
-        if let a = le, let b = re, let sl = ls, let sr = rs, abs(a.x - midX) > abs(sl.x - midX) * 1.15, abs(b.x - midX) > abs(sr.x - midX) * 1.15 {
-            return PoseRead(label: "front-spread", tags: ["Front", "Back", "Shoulders"] + legTags, flex: 0.8, quality: quality, rejected: nil)
+        if let a = le, let b = re, let sl = ls, let sr = rs, abs(a.x - midX) > abs(sl.x - midX) * 1.15, abs(b.x - midX) > abs(sr.x - midX) * 1.15,
+           let hy = hipY, wrists.count == 2, wrists.allSatisfy({ abs($0.y - hy) < torso * 0.35 }) {
+            return make("front-spread", ["Front", "Lats", "Shoulders", "Chest"], 0.8)
         }
-        return PoseRead(label: "front", tags: ["Front"] + legTags, flex: 0.2, quality: quality, rejected: nil)
+        if armsDown && level > 0.5 && torsoClear { return make("front", ["Front", "Chest", "Shoulders", "Traps"], 0.25) }
+        return make("front-other", ["Front"], 0.1)
+    }
+
+    /// How much the body moved since the neighbouring frame (0 still … 1 a lot), relative to torso size.
+    static func motion(_ a: PoseRead, _ b: PoseRead) -> Double {
+        let keys = ["left_shoulder_1_joint", "right_shoulder_1_joint", "left_hand_joint", "right_hand_joint", "left_forearm_joint", "right_forearm_joint"]
+        let ds = keys.compactMap { k -> Double? in
+            guard let p = a.points[k], let q = b.points[k] else { return nil }
+            return ((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1])).squareRoot()
+        }
+        guard !ds.isEmpty else { return 1 }
+        return min(ds.reduce(0, +) / Double(ds.count) / 0.05, 1)
+    }
+
+    /// Final 0–1 score for picking the best frame of a pose. `sharp` and `light` are 0–1 image measures.
+    static func frameScore(_ r: PoseRead, sharp: Double, light: Double, still: Double) -> Double {
+        0.28 * sharp + 0.22 * r.framing + 0.15 * still + 0.15 * r.quality + 0.15 * r.flex + 0.05 * light
     }
 }
 
@@ -597,25 +669,25 @@ struct PhysiquePose: Identifiable, Equatable {
     let cue: String
 
     static let all: [PhysiquePose] = [
-        PhysiquePose(id: "front", name: "Front relaxed", tags: ["Front"],
+        PhysiquePose(id: "front", name: "Front relaxed", tags: ["Front", "Chest", "Shoulders", "Abs", "Obliques"],
                      cue: "Face the camera, feet shoulder-width, arms slightly out. Stand tall and lightly spread your lats."),
-        PhysiquePose(id: "front-double", name: "Front double biceps", tags: ["Front", "Biceps", "Shoulders"],
+        PhysiquePose(id: "front-double", name: "Front double biceps", tags: ["Front", "Biceps", "Shoulders", "Forearms", "Lats"],
                      cue: "Arms up, elbows at shoulder height, fists by your ears. Squeeze biceps and flare your lats."),
-        PhysiquePose(id: "front-spread", name: "Front lat spread", tags: ["Front", "Back", "Shoulders"],
+        PhysiquePose(id: "front-spread", name: "Front lat spread", tags: ["Front", "Lats", "Shoulders", "Chest"],
                      cue: "Fists on your hips. Push your elbows forward and out to widen your back."),
-        PhysiquePose(id: "front-crab", name: "Most muscular", tags: ["Front", "Chest", "Shoulders", "Triceps"],
+        PhysiquePose(id: "front-crab", name: "Most muscular", tags: ["Front", "Chest", "Shoulders", "Traps", "Triceps", "Forearms"],
                      cue: "Lean in a little, bring your fists together in front of your waist and crush your chest and arms."),
-        PhysiquePose(id: "abs-thigh", name: "Abs and thigh", tags: ["Front", "Abs"],
+        PhysiquePose(id: "abs-thigh", name: "Abs and thigh", tags: ["Front", "Abs", "Obliques", "Quads"],
                      cue: "Hands behind your head, one leg forward. Breathe out and crunch your abs."),
-        PhysiquePose(id: "side-chest", name: "Side chest", tags: ["Side", "Chest", "Biceps", "Shoulders"],
+        PhysiquePose(id: "side-chest", name: "Side chest", tags: ["Side", "Chest", "Shoulders", "Biceps", "Forearms"],
                      cue: "Turn sideways. Front arm bent at 90°, grab that wrist with your other hand, push your chest up."),
-        PhysiquePose(id: "side-triceps", name: "Side triceps", tags: ["Side", "Triceps", "Shoulders"],
+        PhysiquePose(id: "side-triceps", name: "Side triceps", tags: ["Side", "Triceps", "Shoulders", "Obliques"],
                      cue: "Turn sideways. Front arm straight down, clasp your hands behind your back, press the arm into your side."),
-        PhysiquePose(id: "side", name: "Side relaxed", tags: ["Side"],
+        PhysiquePose(id: "side", name: "Side relaxed", tags: ["Side", "Shoulders", "Chest"],
                      cue: "Turn 90° to the camera, arms relaxed, stand tall."),
-        PhysiquePose(id: "back-double", name: "Back double biceps", tags: ["Back", "Biceps", "Shoulders"],
+        PhysiquePose(id: "back-double", name: "Back double biceps", tags: ["Back", "Lats", "Traps", "Shoulders", "Biceps"],
                      cue: "Face away. Arms up like the front double biceps and squeeze your shoulder blades together."),
-        PhysiquePose(id: "back", name: "Back relaxed", tags: ["Back"],
+        PhysiquePose(id: "back", name: "Back relaxed", tags: ["Back", "Lats", "Traps"],
                      cue: "Face away, arms slightly out, spread your lats."),
     ]
 

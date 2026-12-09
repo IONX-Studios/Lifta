@@ -76,7 +76,7 @@ import SwiftUI
                 guard let jpeg = small.jpegData(compressionQuality: 0.7) else { continue }
                 let r = VideoFrames.read(ui: ui)
                 let tags = r.flatMap { $0.rejected == nil && !$0.tags.isEmpty ? $0.tags : nil } ?? ["Front"]
-                Store.savePhotos([PendingPhoto(data: jpeg, tags: tags, date: date, score: r.map { $0.flex * 0.6 + $0.quality * 0.4 } ?? 0,
+                Store.savePhotos([PendingPhoto(data: jpeg, tags: tags, date: date, score: ui.cgImage.map { PoseEngine.stillScore($0, r) } ?? 0,
                                                pose: r?.label.isEmpty == false ? r?.label : nil, assetID: a.localIdentifier)],
                                  workoutStart: nil, needsReview: true, ctx)
                 added += 1

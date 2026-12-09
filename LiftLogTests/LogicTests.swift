@@ -186,7 +186,8 @@ final class PoseScoreTests: XCTestCase {
         let r = PoseScore.read(front(["left_forearm_joint": (0.24, 0.40, 0.9), "right_forearm_joint": (0.76, 0.40, 0.9),
                                       "left_hand_joint": (0.47, 0.28, 0.9), "right_hand_joint": (0.53, 0.28, 0.9)]))
         XCTAssertEqual(r?.label, "front-crab")
-        XCTAssertEqual(Set(r?.tags ?? []), ["Front", "Chest", "Shoulders", "Triceps"])
+        XCTAssertTrue(Set(r?.tags ?? []).isSuperset(of: ["Front", "Chest", "Shoulders", "Triceps"]))
+        XCTAssertFalse(r?.tags.contains("Abs") ?? true, "arms cover the abs in a most-muscular")
     }
 
     func testRelaxedFrontIsLowFlex() {
@@ -194,6 +195,8 @@ final class PoseScoreTests: XCTestCase {
                                       "left_hand_joint": (0.31, 0.22, 0.9), "right_hand_joint": (0.69, 0.22, 0.9)]))
         XCTAssertEqual(r?.label, "front")
         XCTAssertLessThan(r?.flex ?? 1, 0.5)
+        XCTAssertTrue(r?.tags.contains("Abs") ?? false, "stomach is clear in a relaxed front pose")
+        XCTAssertGreaterThan(r?.framing ?? 0, 0.6)
     }
 
     func testHandOverFaceRejected() {
@@ -212,6 +215,19 @@ final class PoseScoreTests: XCTestCase {
         let r = PoseScore.read(front(["left_forearm_joint": (0.18, 0.82, 0.9), "right_forearm_joint": (0.82, 0.82, 0.9),
                                       "left_hand_joint": (0.44, 0.86, 0.8), "right_hand_joint": (0.56, 0.86, 0.8)]))
         XCTAssertEqual(r?.label, "abs-thigh")
+    }
+
+    func testInBetweenMomentIsNotAPose() {
+        // One arm half raised, the other down: moving between poses.
+        let r = PoseScore.read(front(["left_forearm_joint": (0.26, 0.55, 0.9), "left_hand_joint": (0.22, 0.62, 0.9),
+                                      "right_forearm_joint": (0.70, 0.42, 0.9), "right_hand_joint": (0.69, 0.22, 0.9)]))
+        XCTAssertEqual(r?.isPose, false)
+    }
+
+    func testTagFiltersIncludeMuscles() {
+        XCTAssertTrue(PhotoTag.matches(["Front", "Biceps"], "Arms"))
+        XCTAssertTrue(PhotoTag.matches(["Back", "Glutes"], "Legs"))
+        XCTAssertFalse(PhotoTag.matches(["Front", "Chest"], "Arms"))
     }
 
     func testPosePlanForPushDay() {

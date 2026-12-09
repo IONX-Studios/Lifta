@@ -1,0 +1,28 @@
+name: Pose test
+on:
+  workflow_dispatch:
+    inputs:
+      muscles:
+        description: "Trained muscles, comma separated (optional)"
+        required: false
+        default: ""
+jobs:
+  posetest:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the test video (temporary branch)
+        run: |
+          git fetch --depth 1 origin posetest-input
+          git show FETCH_HEAD:video.mp4 > video.mp4
+      - name: Build and run the app's pose engine
+        run: |
+          swiftc -O LiftLog/Logic.swift LiftLog/PoseEngine.swift tools/posetest/main.swift -o posetest
+          ./posetest video.mp4 out "${{ inputs.muscles }}"
+          rm video.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: posetest-output
+          path: out
+          retention-days: 1

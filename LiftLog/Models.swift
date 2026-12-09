@@ -216,10 +216,6 @@ enum SetKind: String, CaseIterable, Identifiable {
     }
 }
 
-enum PhotoTag {
-    static let all = ["Front", "Side", "Back", "Chest", "Shoulders", "Biceps", "Triceps", "Arms", "Abs", "Legs"]
-    /// Photo tag for a trained muscle.
-    static func forMuscle(_ m: String) -> String { m == "Quads" || m == "Hamstrings" ? "Legs" : m }
 }
 
 /// Tape measurement in inches.

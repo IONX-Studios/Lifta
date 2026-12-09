@@ -14,7 +14,7 @@ struct PhotosView: View {
     @Environment(\.modelContext) private var ctx
 
     private var photos: [BodyLog] {
-        logs.filter { $0.photo != nil && (filter == "All" || (filter == "Review" ? $0.needsReview : $0.allTags.contains(filter))) }
+        logs.filter { $0.photo != nil && (filter == "All" || (filter == "Review" ? $0.needsReview : PhotoTag.matches($0.allTags, filter))) }
     }
 
     var body: some View {
@@ -127,7 +127,7 @@ struct CompareView: View {
     let tag: String
     let photos: [BodyLog]
     var body: some View {
-        let ps = photos.filter { $0.allTags.contains(tag) }.sorted { $0.date < $1.date }
+        let ps = photos.filter { PhotoTag.matches($0.allTags, tag) }.sorted { $0.date < $1.date }
         if let a = ps.first, let b = ps.last, ps.count >= 2 {
             VStack(spacing: 6) {
                 HStack(spacing: 8) {
@@ -147,24 +147,30 @@ struct CompareView: View {
     }
 }
 
-/// The latest best shot of each pose. Your ★ wins; otherwise the highest pose score, then the newest.
+/// The latest best shot of each pose. Your ★ wins; otherwise the highest pose score (sharpness, framing, flex), then the newest.
 struct BestView: View {
     let photos: [BodyLog]
     var onTap: (BodyLog) -> Void
     @State private var files: [URL] = []
-    static let poses = ["Front", "Back", "Side", "Chest", "Shoulders", "Biceps", "Triceps", "Legs"]
 
     private var picks: [(pose: String, log: BodyLog)] {
         guard let newest = photos.map(\.date).max() else { return [] }
         let recent = photos.filter { $0.date > newest.addingTimeInterval(-120 * 86_400) }
         var used = Set<PersistentIdentifier>()
-        return Self.poses.compactMap { pose in
-            let c = recent.filter { $0.allTags.contains(pose) && !used.contains($0.persistentModelID) }
-            guard let pick = c.filter(\.starred).max(by: { $0.date < $1.date })
-                    ?? c.max(by: { ($0.score, $0.date) < ($1.score, $1.date) }) else { return nil }
-            used.insert(pick.persistentModelID)
-            return (pose, pick)
+        func pick(_ c: [BodyLog]) -> BodyLog? {
+            let c = c.filter { !used.contains($0.persistentModelID) }
+            return c.filter(\.starred).max(by: { $0.date < $1.date }) ?? c.max(by: { ($0.score, $0.date) < ($1.score, $1.date) })
         }
+        var out: [(String, BodyLog)] = []
+        // Named poses first (photos from videos and the posing guide know their pose).
+        for p in PhysiquePose.all {
+            if let l = pick(recent.filter { $0.pose == p.id }) { used.insert(l.persistentModelID); out.append((p.name, l)) }
+        }
+        // Older photos without a pose: fill in front, side and back by tag.
+        for view in ["Front", "Side", "Back"] where !out.contains(where: { $0.0.hasPrefix(view) }) {
+            if let l = pick(recent.filter { $0.pose == nil && $0.allTags.contains(view) }) { used.insert(l.persistentModelID); out.append((view, l)) }
+        }
+        return out
     }
 
     var body: some View {
