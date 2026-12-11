@@ -10,6 +10,7 @@ extension Color {
         case "Biceps": return .indigo
         case "Quads": return .yellow
         case "Hamstrings": return .orange
+        case "Core": return .mint
         default: return .gray
         }
     }
@@ -38,7 +39,7 @@ extension View {
     func card() -> some View {
         self.padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -77,7 +78,7 @@ struct RestRing: View {
         ZStack {
             Circle().stroke(Color(.tertiarySystemFill), lineWidth: lineWidth)
             Circle().trim(from: 0, to: min(Double(elapsed) / Double(max(target, 1)), 1))
-                .stroke(over ? Color.orange : Color.red, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(over ? Color.orange : Color.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
     }
@@ -104,7 +105,7 @@ struct RestBar: View {
             }
             .font(.footnote.weight(.semibold))
             .padding(10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
         }

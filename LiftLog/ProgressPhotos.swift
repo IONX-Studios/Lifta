@@ -57,7 +57,7 @@ struct PhotosView: View {
                             Button { filter = t } label: {
                                 Text(t).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
                                     .foregroundStyle(filter == t ? Color.white : Color.primary)
-                                    .background(filter == t ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                                    .background(filter == t ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
                             }
                         }
                     }
@@ -147,7 +147,7 @@ struct CompareView: View {
     }
 }
 
-/// The latest best shot of each pose. Your ★ wins; otherwise the highest pose score (sharpness, framing, flex), then the newest.
+/// The latest best shot of each pose. Your ★ wins; otherwise the newest photo that's nearly as good as the best one.
 struct BestView: View {
     let photos: [BodyLog]
     var onTap: (BodyLog) -> Void
@@ -159,7 +159,8 @@ struct BestView: View {
         var used = Set<PersistentIdentifier>()
         func pick(_ c: [BodyLog]) -> BodyLog? {
             let c = c.filter { !used.contains($0.persistentModelID) }
-            return c.filter(\.starred).max(by: { $0.date < $1.date }) ?? c.max(by: { ($0.score, $0.date) < ($1.score, $1.date) })
+            let i = BestPhoto.pick(c.map { (date: $0.date, score: $0.score, starred: $0.starred) })
+            return i.map { c[$0] }
         }
         var out: [(String, BodyLog)] = []
         // Named poses first (photos from videos and the posing guide know their pose).
@@ -193,7 +194,7 @@ struct BestView: View {
             var out: [URL] = []
             for (i, x) in p.enumerated() {
                 guard let d = x.log.photo else { continue }
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("LiftLog-\(i + 1)-\(x.pose).jpg")
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("Spotter-\(i + 1)-\(x.pose).jpg")
                 do { try d.write(to: url); out.append(url) } catch { print("BestView: couldn't write share file: \(error)") }
             }
             files = out
@@ -218,7 +219,16 @@ struct PhotoDetailSheet: View {
                         }
                     }
                 }
-                if let p = log.pose.flatMap(PhysiquePose.named) { Section { Label(p.name, systemImage: "figure.arms.open") } }
+                Section {
+                    Picker(selection: Binding(get: { log.pose ?? "" }, set: { id in
+                        log.pose = id.isEmpty ? nil : id
+                        // The pose's own tags replace guesses that came with the old pose.
+                        if let p = PhysiquePose.named(id) { log.tags = p.tags }
+                    })) {
+                        Text("Not a set pose").tag("")
+                        ForEach(PhysiquePose.all) { p in Text(p.name).tag(p.id) }
+                    } label: { Label("Pose", systemImage: "figure.arms.open") }
+                } footer: { Text("Wrong pose? Pick the right one. The Best tab uses this.") }
                 Section("Shows") {
                     ForEach(PhotoTag.all, id: \.self) { t in
                         Button {
@@ -229,7 +239,7 @@ struct PhotoDetailSheet: View {
                             HStack {
                                 Text(t).foregroundStyle(.primary)
                                 Spacer()
-                                if log.allTags.contains(t) { Image(systemName: "checkmark").foregroundStyle(.red) }
+                                if log.allTags.contains(t) { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
                             }
                         }
                     }
@@ -247,7 +257,7 @@ struct PhotoDetailSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { log.needsReview = false; try? ctx.save(); dismiss() } } }
             .confirmationDialog("Delete this photo?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete photo", role: .destructive) { ctx.delete(log); try? ctx.save(); dismiss() }
-            } message: { Text("It's removed from LiftLog for good.") }
+            } message: { Text("It's removed from Spotter for good.") }
         }
     }
 }

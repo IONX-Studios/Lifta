@@ -77,7 +77,7 @@ private struct LockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(restRange(state) == nil ? "LiftLog · \(workout)" : "LiftLog · Resting").font(.subheadline.bold()).foregroundStyle(.red)
+                Text(restRange(state) == nil ? "Spotter · \(workout)" : "Spotter · Resting").font(.subheadline.bold()).foregroundStyle(.red)
                 Spacer()
                 if let range = restRange(state) {
                     Text(timerInterval: range, countsDown: true).font(.title.bold().monospacedDigit()).multilineTextAlignment(.trailing)

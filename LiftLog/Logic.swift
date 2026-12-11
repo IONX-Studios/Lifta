@@ -117,14 +117,22 @@ enum Calibration {
 
 enum Streak {
     /// Consecutive weeks with at least one workout. The current week counts once it has one.
-    static func weeks(_ dates: [Date], now: Date = .now, calendar cal: Calendar = .current) -> Int {
+    /// With `freezes`, every 4 straight weeks earn a streak freeze: one missed week (not two in a row) doesn't break it.
+    static func weeks(_ dates: [Date], now: Date = .now, calendar cal: Calendar = .current, freezes: Bool = false) -> Int {
         let weeks = Set(dates.compactMap { cal.dateInterval(of: .weekOfYear, for: $0)?.start })
         guard var cursor = cal.dateInterval(of: .weekOfYear, for: now)?.start else { return 0 }
         if !weeks.contains(cursor), let prev = cal.date(byAdding: .weekOfYear, value: -1, to: cursor) { cursor = prev }
-        var n = 0
-        while weeks.contains(cursor) {
-            n += 1
+        var n = 0, sinceFreeze = 0
+        while true {
             guard let prev = cal.date(byAdding: .weekOfYear, value: -1, to: cursor) else { break }
+            if weeks.contains(cursor) {
+                n += 1
+                sinceFreeze += 1
+            } else if freezes, n > 0, sinceFreeze >= 4, weeks.contains(prev) {
+                sinceFreeze = 0 // frozen: this missed week is forgiven
+            } else {
+                break
+            }
             cursor = prev
         }
         return n
@@ -495,6 +503,19 @@ enum Physique {
     }
 }
 
+// MARK: - Best photo
+
+enum BestPhoto {
+    /// Your newest ★ wins. Otherwise the newest photo scoring at least 85% of the best one, so a newer photo
+    /// beats an older one unless the older one is clearly better.
+    static func pick(_ items: [(date: Date, score: Double, starred: Bool)]) -> Int? {
+        let idx = Array(items.indices)
+        if let star = idx.filter({ items[$0].starred }).max(by: { items[$0].date < items[$1].date }) { return star }
+        guard let top = items.map(\.score).max() else { return nil }
+        return idx.filter { items[$0].score >= top * 0.85 }.max { items[$0].date < items[$1].date }
+    }
+}
+
 // MARK: - Photo tags
 
 enum PhotoTag {
@@ -602,6 +623,9 @@ enum PoseScore {
                 return make("side-triceps", ["Side", "Triceps", "Shoulders", "Obliques"], 0.9)
             }
             if let bent = a.min(), bent < 120, wrists.contains(where: { $0.y < neckY && $0.y > neckY - torso * 0.8 }) {
+                // Side chest only counts when your chest is turned toward the camera: face visible and both shoulders seen.
+                // Turned away (back of the far shoulder to the lens), the chest doesn't show at all.
+                guard face >= 0.3, ls != nil, rs != nil else { return make("side-other", ["Side"], 0.1) }
                 return make("side-chest", ["Side", "Chest", "Shoulders", "Biceps", "Forearms"], 0.85)
             }
             // Relaxed side: both hands visible, hanging apart.
@@ -650,7 +674,9 @@ enum PoseScore {
             return make("front-crab", ["Front", "Chest", "Shoulders", "Traps", "Triceps", "Forearms"], 0.9)
         }
         if let a = le, let b = re, let sl = ls, let sr = rs, abs(a.x - midX) > abs(sl.x - midX) * 1.15, abs(b.x - midX) > abs(sr.x - midX) * 1.15,
-           let hy = hipY, wrists.count == 2, wrists.allSatisfy({ abs($0.y - hy) < torso * 0.35 }) {
+           let hy = hipY, wrists.count == 2, wrists.allSatisfy({ abs($0.y - hy) < torso * 0.35 }),
+           (elbowAngles.max() ?? 180) < 155 {
+            // Elbows must be bent (hands on the waist). Straight arms held out from the sides is a relaxed front, not a spread.
             return make("front-spread", ["Front", "Lats", "Shoulders", "Chest"], 0.8)
         }
         // Relaxed front: both hands hanging by your sides at the same height, not reaching.

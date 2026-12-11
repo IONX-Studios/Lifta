@@ -14,7 +14,7 @@ import UserNotifications
             return try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self,
                                       WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self)
         } catch {
-            fatalError("Could not open the LiftLog database: \(error)")
+            fatalError("Could not open the Spotter database: \(error)")
         }
     }()
     static let timer = RestTimer()
@@ -95,7 +95,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
             let name = String(id.dropFirst(4))
             UserDefaults.standard.set(name, forKey: Prefs.gym)
             guard AppState.active == nil, (recent?.end).map({ Date.now.timeIntervalSince($0) > 3 * 3600 }) ?? true else { return }
-            notify("gym", "You're at \(name)", "LiftLog switched to \(name) and its machine weights.")
+            notify("gym", "You're at \(name)", "Spotter switched to \(name) and its machine weights.")
         } else if id == "home", let w = recent, let end = w.end, Date.now.timeIntervalSince(end) < 5 * 3600, w.pump.isEmpty {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["checkin"])
             notify("home-checkin", "You're home. How was the pump?", "Rate today's pump and add your weight and photos.", checkIn: true)
@@ -129,7 +129,7 @@ enum HealthSync {
             return nil
         } catch {
             print("HealthSync: authorization failed: \(error)")
-            return "This install can't use Apple Health (\(error.localizedDescription)). Install the LiftLog-health build from SideStore to enable it."
+            return "This install can't use Apple Health (\(error.localizedDescription)). Install the Spotter-health build from SideStore to enable it."
         }
     }
 
@@ -200,7 +200,7 @@ enum HealthSync {
 
 struct LogSetIntent: AppIntent {
     static var title: LocalizedStringResource = "Log a set"
-    static var description = IntentDescription("Logs the weight and reps of your current set in LiftLog.")
+    static var description = IntentDescription("Logs the weight and reps of your current set in Spotter.")
     @Parameter(title: "Weight", description: "Pounds", requestValueDialog: "What weight?") var weight: Double
     @Parameter(title: "Reps", requestValueDialog: "How many reps?") var reps: Int
 
@@ -257,7 +257,7 @@ enum Backup {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("LiftLog-backup-\(Date.now.formatted(.iso8601.year().month().day())).json")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Spotter-backup-\(Date.now.formatted(.iso8601.year().month().day())).json")
         try enc.encode(f).write(to: url)
         return url
     }

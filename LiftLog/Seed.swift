@@ -19,7 +19,7 @@ enum Equipment {
     }
 }
 
-let muscleOrder = ["Chest", "Back", "Shoulders", "Quads", "Hamstrings", "Triceps", "Biceps"]
+let muscleOrder = ["Chest", "Back", "Shoulders", "Quads", "Hamstrings", "Triceps", "Biceps", "Core"]
 
 enum Seed {
     // name, muscle, equipment, rest, compound, pattern
@@ -113,7 +113,7 @@ enum Seed {
     @MainActor static func ifNeeded(_ ctx: ModelContext) {
         // Add any library exercises this install doesn't have yet (keeps custom ones and likes).
         let have = Set(((try? ctx.fetch(FetchDescriptor<Exercise>())) ?? []).map(\.name))
-        for e in library where !have.contains(e.0) {
+        for e in library + more where !have.contains(e.0) {
             ctx.insert(Exercise(e.0, e.1, e.2, rest: e.3, compound: e.4, pattern: e.5))
         }
         // Older versions dated a workout from when it was created, not from its first set. Repair those dates.
@@ -124,7 +124,7 @@ enum Seed {
             w.start = first
         }
         // Keep built-in exercises on the latest animation.
-        let patterns = Dictionary(library.map { ($0.0, $0.5) }, uniquingKeysWith: { a, _ in a })
+        let patterns = Dictionary((library + more).map { ($0.0, $0.5) }, uniquingKeysWith: { a, _ in a })
         for ex in (try? ctx.fetch(FetchDescriptor<Exercise>())) ?? [] where !ex.isCustom {
             if let p = patterns[ex.name], p != ex.pattern { ex.pattern = p }
         }

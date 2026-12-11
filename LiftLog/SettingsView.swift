@@ -24,7 +24,7 @@ struct SettingsView: View {
                     Button {
                         homeNote = "Getting your location…"
                         Places.shared.here { loc in
-                            guard let loc else { homeNote = "Couldn't get your location. Check Settings › LiftLog › Location."; return }
+                            guard let loc else { homeNote = "Couldn't get your location. Check Settings › Spotter › Location."; return }
                             UserDefaults.standard.set(loc.coordinate.latitude, forKey: Prefs.homeLat)
                             UserDefaults.standard.set(loc.coordinate.longitude, forKey: Prefs.homeLon)
                             Places.shared.refresh()
@@ -35,7 +35,7 @@ struct SettingsView: View {
                         Button { Places.shared.requestAlways() } label: { Label("Allow location Always", systemImage: "location") }
                     }
                 } header: { Text("Home") } footer: {
-                    Text(homeNote ?? "When you get home after a workout, LiftLog asks how the pump was and reminds you to log weight and photos. Gyms are saved from the Gym screen. Location stays on this iPhone.")
+                    Text(homeNote ?? "When you get home after a workout, Spotter asks how the pump was and reminds you to log weight and photos. Gyms are saved from the Gym screen. Location stays on this iPhone.")
                 }
 
                 Section {
@@ -43,7 +43,7 @@ struct SettingsView: View {
                         meso = on ? 5 : 0
                         if on { mesoStart = Date.now.timeIntervalSince1970 }
                     }))
-                    .tint(.red)
+                    .tint(Color.accent)
                     if meso > 1 {
                         Stepper("\(meso)-week blocks", value: $meso, in: 4...8)
                         let start = Date(timeIntervalSince1970: mesoStart)
@@ -57,7 +57,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Save to Apple Health", isOn: $health).tint(.red)
+                    Toggle("Save to Apple Health", isOn: $health).tint(Color.accent)
                         .onChange(of: health) { _, on in
                             guard on else { return }
                             Task {
@@ -67,7 +67,7 @@ struct SettingsView: View {
                 } header: { Text("Apple Health") } footer: { Text(healthNote ?? "Saves each workout as strength training, and your weigh-ins.") }
 
                 Section {
-                    Text("During a workout, say \u{201C}Log a set in LiftLog\u{201D} (Siri asks for weight and reps) or \u{201C}Complete set in LiftLog\u{201D} to log it as filled in.")
+                    Text("During a workout, say \u{201C}Log a set in Spotter\u{201D} (Siri asks for weight and reps) or \u{201C}Complete set in Spotter\u{201D} to log it as filled in.")
                         .font(.subheadline)
                 } header: { Text("Siri") }
 

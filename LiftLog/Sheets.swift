@@ -20,9 +20,9 @@ struct EquipmentGrid: View {
                     .frame(maxWidth: .infinity, minHeight: 70)
                     .foregroundStyle(on ? Color.primary : Color.secondary)
                     .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Color.red : .clear, lineWidth: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Color.accent : .clear, lineWidth: 2))
                     .overlay(alignment: .topTrailing) {
-                        if on { Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(.red).padding(5) }
+                        if on { Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Color.accent).padding(5) }
                     }
                 }
                 .buttonStyle(.plain) // each tile is its own tap target inside a List row
@@ -52,7 +52,7 @@ struct GymSheet: View {
                     ForEach(gyms) { g in
                         Button { gymName = g.name } label: {
                             HStack {
-                                Image(systemName: gyms.current(gymName) === g ? "largecircle.fill.circle" : "circle").foregroundStyle(.red)
+                                Image(systemName: gyms.current(gymName) === g ? "largecircle.fill.circle" : "circle").foregroundStyle(Color.accent)
                                 VStack(alignment: .leading) {
                                     Text(g.name + (g.isBase ? " · home base" : "")).foregroundStyle(.primary)
                                     Text("Last used \(g.lastUsed?.formatted(date: .abbreviated, time: .omitted) ?? "never") · \(g.equipment.count) equipment")
@@ -81,17 +81,17 @@ struct GymSheet: View {
                     Section {
                         Button {
                             Places.shared.here { loc in
-                                guard let loc else { locationNote = "Couldn't get your location. Check Settings › LiftLog › Location."; return }
+                                guard let loc else { locationNote = "Couldn't get your location. Check Settings › Spotter › Location."; return }
                                 g.latitude = loc.coordinate.latitude
                                 g.longitude = loc.coordinate.longitude
                                 try? ctx.save()
                                 Places.shared.refresh()
-                                locationNote = "Saved. LiftLog switches to \(g.name) when you arrive."
+                                locationNote = "Saved. Spotter switches to \(g.name) when you arrive."
                             }
                         } label: { Label(g.latitude == nil ? "I'm at \(g.name) now: save its location" : "Update location to here", systemImage: "location") }
                     } header: { Text("Location") } footer: {
-                        Text(locationNote ?? (g.latitude == nil ? "Save it once and LiftLog spots this gym by GPS. Needs location set to Always."
-                                                               : "Saved. LiftLog switches to \(g.name) when you arrive."))
+                        Text(locationNote ?? (g.latitude == nil ? "Save it once and Spotter spots this gym by GPS. Needs location set to Always."
+                                                               : "Saved. Spotter switches to \(g.name) when you arrive."))
                     }
                     if !g.isBase { calibration(g) }
                 }
@@ -115,7 +115,7 @@ struct GymSheet: View {
         Section {
             ForEach(g.machines.keys.sorted(), id: \.self) { name in
                 HStack {
-                    Image(systemName: Equipment.icon(g.machines[name] ?? "")).foregroundStyle(.red).frame(width: 28)
+                    Image(systemName: Equipment.icon(g.machines[name] ?? "")).foregroundStyle(Color.accent).frame(width: 28)
                     VStack(alignment: .leading) {
                         Text(name)
                         Text("Counts as \(g.machines[name] ?? "")").font(.caption).foregroundStyle(.secondary)
@@ -171,7 +171,7 @@ struct GymSheet: View {
                     }
                     .swipeActions {
                         if let est = Store.estimateFactor(m, gym: g, workouts: workouts, gyms: gyms) {
-                            Button("Use \(Int(est * 100))%") { g.calibration[m] = est }.tint(.red)
+                            Button("Use \(Int(est * 100))%") { g.calibration[m] = est }.tint(Color.accent)
                         }
                     }
                 }
@@ -193,7 +193,7 @@ struct GoalForm: View {
             ForEach(Goal.allCases) { g in
                 Button { goalRaw = g.rawValue } label: {
                     HStack {
-                        Image(systemName: goalRaw == g.rawValue ? "largecircle.fill.circle" : "circle").foregroundStyle(.red)
+                        Image(systemName: goalRaw == g.rawValue ? "largecircle.fill.circle" : "circle").foregroundStyle(Color.accent)
                         VStack(alignment: .leading) {
                             Text(g.title).foregroundStyle(.primary)
                             let c = g.reps(compound: true), i = g.reps(compound: false)
@@ -260,7 +260,7 @@ struct CheckInSheet: View {
                                     HStack(spacing: 4) {
                                         ForEach(1...5, id: \.self) { n in
                                             Button { pump[m] = n } label: {
-                                                Circle().fill(n <= pump[m, default: 0] ? Color.red : Color(.tertiarySystemFill)).frame(width: 14, height: 14)
+                                                Circle().fill(n <= pump[m, default: 0] ? Color.accent : Color(.tertiarySystemFill)).frame(width: 14, height: 14)
                                             }
                                             .buttonStyle(.plain)
                                             .accessibilityLabel("\(m) pump \(n) of 5")
@@ -361,7 +361,7 @@ struct FeedbackSheet: View {
                                         Text(qs[qi].2[oi]).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .foregroundStyle(answers[qi] == oi ? Color.white : Color.primary)
-                                            .background(answers[qi] == oi ? Color.red : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                                            .background(answers[qi] == oi ? Color.accent : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
                                     }
                                 }
                             }
@@ -448,6 +448,7 @@ struct FinishSheet: View {
         timer.stop()
         Store.finish(workout, ctx)
         HealthSync.save(workoutFrom: workout.allSets.compactMap(\.doneAt).min() ?? workout.start, to: workout.end ?? .now)
+        Ads.shared.workoutFinished()
         dismiss()
     }
 

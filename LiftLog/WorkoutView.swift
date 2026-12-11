@@ -2,42 +2,12 @@ import SwiftData
 import SwiftUI
 
 struct WorkoutTab: View {
+    @Binding var tab: Tab
     @Query(filter: #Predicate<Workout> { $0.end == nil }, sort: \Workout.start, order: .reverse) private var active: [Workout]
     var body: some View {
         NavigationStack {
-            if let w = active.first { WorkoutView(workout: w) } else { NoWorkoutView() }
+            if let w = active.first { WorkoutView(workout: w) } else { WorkoutHub(tab: $tab) }
         }
-    }
-}
-
-struct NoWorkoutView: View {
-    @Environment(\.modelContext) private var ctx
-    @Query(sort: \Plan.created) private var plans: [Plan]
-    @Query private var gyms: [Gym]
-    @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
-    @AppStorage(Prefs.gym) private var gymName = ""
-
-    var body: some View {
-        List {
-            Section {
-                Button { start(nil) } label: { Label("Start empty workout", systemImage: "plus.circle.fill") }
-            }
-            Section("Start from a plan") {
-                ForEach(plans) { p in
-                    Button { start(p) } label: {
-                        VStack(alignment: .leading) {
-                            Text(p.name).font(.headline).foregroundStyle(.primary)
-                            Text(p.sortedItems.map(\.exerciseName).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Workout")
-    }
-
-    private func start(_ p: Plan?) {
-        Store.startWorkout(plan: p, gym: gyms.current(gymName), goal: Goal(rawValue: goalRaw) ?? .hypertrophy, ctx)
     }
 }
 
@@ -141,7 +111,7 @@ struct WorkoutView: View {
                         Button { detail = e } label: { overviewRow(e, now: false) }
                             .opacity(0.5)
                             .swipeActions(edge: .trailing) {
-                                Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus") }.tint(.red)
+                                Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus") }.tint(Color.accent)
                             }
                     }
                 }
@@ -162,7 +132,7 @@ struct WorkoutView: View {
                     }
                     .accessibilityLabel("Options for \(e.exerciseName)")
                 }
-                .listRowBackground(e === now ? Color.red.opacity(0.14) : Color(.secondarySystemGroupedBackground))
+                .listRowBackground(e === now ? Color.accent.opacity(0.14) : Color(.secondarySystemGroupedBackground))
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove", systemImage: "trash") }
                         Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
@@ -186,7 +156,7 @@ struct WorkoutView: View {
             Circle().fill(Color.muscle(e.muscle)).frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.exerciseName).font(now ? .headline : .body).foregroundStyle(.primary)
-                Text(sub).font(.caption).foregroundStyle(now ? Color.red : Color.secondary)
+                Text(sub).font(.caption).foregroundStyle(now ? Color.accent : Color.secondary)
             }
             Spacer()
             if e.superset != 0 { SupersetPill(group: e.superset) }
@@ -247,7 +217,7 @@ struct WorkoutView: View {
             }
         }
         if workout.entries.contains(where: \.isComplete) {
-            Section { Toggle("Minimize completed exercises", isOn: $hideDone).tint(.red) }
+            Section { Toggle("Minimize completed exercises", isOn: $hideDone).tint(Color.accent) }
         }
     }
 
@@ -280,9 +250,9 @@ struct WorkoutView: View {
                 .accessibilityLabel("Exercise options")
             }
             if !e.hint.isEmpty, !e.isComplete {
-                Label(e.hint, systemImage: "arrow.up").font(.caption).foregroundStyle(.red)
+                Label(e.hint, systemImage: "arrow.up").font(.caption).foregroundStyle(Color.accent)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
             }
             if let side = Store.library(ctx)[e.exerciseName]?.weakSide, !e.isComplete {
                 Label(WeakSide.tip(side), systemImage: "arrow.left.and.right").font(.caption).foregroundStyle(.orange)
@@ -327,7 +297,7 @@ struct ToastView: View {
     var body: some View {
         Text(text).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
             .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(Color.surface, in: Capsule())
             .padding(.horizontal, 12)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -381,7 +351,7 @@ struct SetRow: View {
             TextField("rir", value: $set.rir, format: .number).keyboardType(.numberPad).cell(40)
             Button(action: onLog) {
                 Image(systemName: set.done ? "checkmark.circle.fill" : "circle").font(.title2)
-                    .foregroundStyle(set.done ? Color.red : Color.secondary)
+                    .foregroundStyle(set.done ? Color.accent : Color.secondary)
             }
             .buttonStyle(.borderless).frame(width: 36)
             .accessibilityLabel(set.done ? "Logged" : "Log set")
@@ -477,8 +447,8 @@ struct FocusView: View {
                 ForEach(Array(e.sortedSets.enumerated()), id: \.element.id) { n, s in
                     Text(s.done ? "✓" : s.kind == SetKind.warmup.rawValue ? "W" : "\(n + 1)").font(.footnote.weight(.semibold))
                         .frame(width: 30, height: 30)
-                        .background(s.done ? Color.red : Color(.tertiarySystemFill), in: Circle())
-                        .overlay(Circle().stroke(s.id == e.currentSet?.id ? Color.red : .clear, lineWidth: 2).padding(-3))
+                        .background(s.done ? Color.accent : Color(.tertiarySystemFill), in: Circle())
+                        .overlay(Circle().stroke(s.id == e.currentSet?.id ? Color.accent : .clear, lineWidth: 2).padding(-3))
                 }
             }
 

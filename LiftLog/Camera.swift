@@ -164,7 +164,7 @@ struct CameraView: View {
                 if cam.denied {
                     VStack(spacing: 10) {
                         Text("Camera access is off").font(.headline)
-                        Text("Turn it on in Settings › LiftLog › Camera, or upload from your library.").font(.subheadline)
+                        Text("Turn it on in Settings › Spotter › Camera, or upload from your library.").font(.subheadline)
                             .multilineTextAlignment(.center).foregroundStyle(.secondary)
                     }
                     .padding()

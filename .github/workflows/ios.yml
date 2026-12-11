@@ -28,15 +28,15 @@ jobs:
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/LiftLog.app Payload/
           ls Payload/LiftLog.app/PlugIns
-          zip -qr LiftLog-unsigned.ipa Payload
+          zip -qr Spotter-unsigned.ipa Payload
           # Same app, ad-hoc signed with the HealthKit entitlement so SideStore requests it.
           codesign --force --sign - Payload/LiftLog.app/PlugIns/*.appex
           codesign --force --sign - --entitlements ci/health.entitlements Payload/LiftLog.app
           codesign -d --entitlements - Payload/LiftLog.app
-          zip -qr LiftLog-health.ipa Payload
+          zip -qr Spotter-health.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: LiftLog-unsigned-ipa
+          name: Spotter-unsigned-ipa
           path: |
-            LiftLog-unsigned.ipa
-            LiftLog-health.ipa
+            Spotter-unsigned.ipa
+            Spotter-health.ipa

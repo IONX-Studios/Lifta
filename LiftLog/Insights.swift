@@ -78,7 +78,7 @@ struct SummaryCard: View {
         if let facts = Insights.facts(workouts: workouts, gyms: gyms, logs: logs, measures: measures) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("Your progress", systemImage: "sparkles").font(.subheadline.bold()).foregroundStyle(.red)
+                    Label("Your progress", systemImage: "sparkles").font(.subheadline.bold()).foregroundStyle(Color.accent)
                     Spacer()
                     Text(worded == nil ? "From your numbers" : "On-device summary").font(.caption).foregroundStyle(.secondary)
                 }

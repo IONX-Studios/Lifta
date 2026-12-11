@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct ProgressTab: View {
-    enum Seg: String, CaseIterable { case lifts = "Lifts", bodyStats = "Body", photos = "Photos", history = "History" }
+    enum Seg: String, CaseIterable { case lifts = "Lifts", ranks = "Ranks", bodyStats = "Body", photos = "Photos", history = "History" }
     @State private var seg = Seg.lifts
 
     var body: some View {
@@ -11,9 +11,11 @@ struct ProgressTab: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     SummaryCard()
+                    AdBanner()
                     Picker("", selection: $seg) { ForEach(Seg.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
                     switch seg {
                     case .lifts: LiftsView()
+                    case .ranks: RanksView()
                     case .bodyStats: BodyView()
                     case .photos: PhotosView()
                     case .history: HistoryView()
@@ -22,6 +24,7 @@ struct ProgressTab: View {
                 .padding(.horizontal)
                 .padding(.bottom, 24)
             }
+            .themedScreen()
             .navigationTitle("Progress")
             .keyboardDone()
         }
@@ -42,18 +45,19 @@ struct LiftsView: View {
     var body: some View {
         let finished = workouts.filter { $0.end != nil }
         let names = Array(Set(finished.flatMap(\.entries).filter { muscles.contains($0.muscle) && $0.sets.contains(where: \.isHard) }.map(\.exerciseName))).sorted()
-        let name = names.contains(selected) ? selected : (names.first ?? "")
+        let name = names.contains(selected) ? selected : Self.defaultLift(names, finished)
         let pts = Store.e1RMSeries(name, workouts: finished, gyms: gyms)
         let goal = Goal(rawValue: goalRaw) ?? .hypertrophy
 
         VStack(alignment: .leading, spacing: 12) {
+            BigThreeCard(finished: finished, gyms: gyms) { selected = $0; split = "All" }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Self.splits.map { $0.0 }, id: \.self) { sp in
                         Button { split = sp } label: {
                             Text(sp).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
                                 .foregroundStyle(split == sp ? Color.white : Color.primary)
-                                .background(split == sp ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                                .background(split == sp ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
                         }
                     }
                 }
@@ -74,9 +78,9 @@ struct LiftsView: View {
                         }
                     }
                     Chart(pts) { p in
-                        AreaMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.red.opacity(0.15))
-                        LineMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.red)
-                        PointMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(.red).symbolSize(20)
+                        AreaMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(Color.accent.opacity(0.15))
+                        LineMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(Color.accent)
+                        PointMark(x: .value("Date", p.date), y: .value("e1RM", p.value)).foregroundStyle(Color.accent).symbolSize(20)
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
                     .frame(height: 180)
@@ -100,7 +104,7 @@ struct LiftsView: View {
                     .padding(12)
                 }
             }
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
             Text("Similar lifts count toward each other, and machine weights are adjusted per gym.").font(.caption).foregroundStyle(.secondary)
 
             SectionHeader(title: "Hard sets this week vs target").padding(.top, 8)
@@ -116,6 +120,13 @@ struct LiftsView: View {
             }
             .card()
         }
+    }
+
+    /// The chart opens on a big lift you've logged (bench, squat, deadlift), else the exercise you've logged most.
+    static func defaultLift(_ names: [String], _ finished: [Workout]) -> String {
+        if let big = ["Barbell Bench Press", "Back Squat", "Deadlift"].first(where: names.contains) { return big }
+        let counts = Dictionary(finished.flatMap(\.entries).map { ($0.exerciseName, 1) }, uniquingKeysWith: +)
+        return names.max { (counts[$0] ?? 0, $1) < (counts[$1] ?? 0, $0) } ?? ""
     }
 
     /// Movement pattern → average % change of estimated max across its exercises over 8 weeks.
@@ -171,8 +182,8 @@ struct BodyView: View {
                 if weights.count >= 2 {
                     Chart {
                         ForEach(weights) { p in
-                            LineMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(.red)
-                            PointMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(.red).symbolSize(16)
+                            LineMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(Color.accent)
+                            PointMark(x: .value("Date", p.date), y: .value("lbs", p.value)).foregroundStyle(Color.accent).symbolSize(16)
                         }
                         if goalWeight > 0 {
                             RuleMark(y: .value("Goal", goalWeight)).foregroundStyle(.green).lineStyle(StrokeStyle(dash: [4, 4]))
@@ -239,7 +250,7 @@ struct HistoryView: View {
             }
             .card()
             HStack(spacing: 8) {
-                StatTile(value: "🔥 \(Streak.weeks(finished.map(\.start)))", label: "week streak")
+                StatTile(value: "🔥 \(Streak.weeks(finished.map(\.start), freezes: true))", label: "week streak")
                 StatTile(value: "\(finished.filter { Calendar.current.isDate($0.start, equalTo: month, toGranularity: .month) }.count)", label: "this month")
                 StatTile(value: "\(finished.count)", label: "total workouts")
             }
@@ -267,7 +278,7 @@ struct HistoryView: View {
                     }
                 }
             }
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
             if !finished.isEmpty { Text("Press and hold a workout to delete it.").font(.caption).foregroundStyle(.secondary) }
         }
     }
@@ -309,8 +320,8 @@ struct MonthGrid: View {
                     let d = cal.date(byAdding: .day, value: i, to: start) ?? start
                     Text("\(i + 1)").font(.subheadline.monospacedDigit())
                         .frame(width: 34, height: 34)
-                        .background(days.contains(d) ? Color.red : .clear, in: Circle())
-                        .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.red : .clear, lineWidth: 2))
+                        .background(days.contains(d) ? Color.accent : .clear, in: Circle())
+                        .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.accent : .clear, lineWidth: 2))
                         .foregroundStyle(d > .now ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.primary)
                 }
             }
@@ -353,7 +364,7 @@ struct WorkoutSummary: View {
                         HStack {
                             Text(m)
                             Spacer()
-                            Text(String(repeating: "●", count: n)).foregroundStyle(.red) + Text(String(repeating: "●", count: max(0, 5 - n))).foregroundStyle(.tertiary)
+                            Text(String(repeating: "●", count: n)).foregroundStyle(Color.accent) + Text(String(repeating: "●", count: max(0, 5 - n))).foregroundStyle(.tertiary)
                             Text("\(n)/5").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
@@ -417,5 +428,93 @@ struct CompareSheet: View {
             .navigationTitle("Compare")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+/// Squat, bench and deadlift up top: estimated 1RM, an 8-week sparkline and the total. Similar lifts count,
+/// converted to the main lift (e.g. a hack squat counts toward squat).
+struct BigThreeCard: View {
+    let finished: [Workout]
+    let gyms: [Gym]
+    var onPick: (String) -> Void
+
+    static let lifts: [(Ranking.Standard, String, Color)] = [
+        (Ranking.squat, "Back Squat", .yellow), (Ranking.bench, "Barbell Bench Press", .pink), (Ranking.deadlift, "Deadlift", .teal)
+    ]
+
+    /// Best converted estimated max per session for a standard lift (weighted members only).
+    static func series(_ s: Ranking.Standard, _ workouts: [Workout], _ gyms: [Gym]) -> [Point] {
+        workouts.sorted { $0.start < $1.start }.compactMap { w in
+            let vals = w.entries.compactMap { e -> Double? in
+                guard let k = s.members[e.exerciseName], Ranking.bodyweightShare[e.exerciseName] == nil else { return nil }
+                let f = gyms.named(w.gymName)?.factor(e.equipment)
+                return e.sets.filter(\.isHard).map { Strength.e1RM(weight: Calibration.toBase($0.weight, factor: f), reps: $0.reps) * k }.max()
+            }
+            return vals.max().map { Point(date: w.start, value: $0.rounded()) }
+        }
+    }
+
+    var body: some View {
+        let since = Date.now.addingTimeInterval(-56 * 86_400)
+        let data = Self.lifts.map { l in (l, Self.series(l.0, finished, gyms)) }
+        let current = data.map { $0.1.last?.value ?? 0 }
+        let total = current.reduce(0, +)
+        let old = data.map { d in d.1.last(where: { $0.date < since })?.value ?? d.1.first?.value ?? 0 }.reduce(0, +)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("BIG 3 TOTAL · ESTIMATED 1RM").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(total > 0 ? "\(fmtWeight(total)) lbs" : "—").font(.system(.largeTitle, design: .rounded).bold())
+                    if total > 0, old > 0, total != old {
+                        Text("\(total > old ? "+" : "−")\(fmtWeight(abs(total - old))) in 8 wk").font(.subheadline.bold())
+                            .foregroundStyle(total > old ? Color.green : Color.orange)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(Array(data.enumerated()), id: \.offset) { i, d in
+                    Button { onPick(d.0.1) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(d.0.0.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(current[i] > 0 ? fmtWeight(current[i]) : "—").font(.system(.title3, design: .rounded).bold()).foregroundStyle(.primary)
+                            Sparkline(values: d.1.filter { $0.date >= since }.map(\.value), color: d.0.2).frame(height: 26)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.chip, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(d.0.0.name), \(current[i] > 0 ? fmtWeight(current[i]) + " pounds" : "not logged")")
+                }
+            }
+            if total == 0 {
+                Text("Log a squat, bench or deadlift (or a similar lift) to fill these in.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+struct Sparkline: View {
+    let values: [Double]
+    let color: Color
+    var body: some View {
+        GeometryReader { g in
+            if values.count >= 2, let lo = values.min(), let hi = values.max() {
+                let span = max(hi - lo, 1)
+                Path { p in
+                    for (i, v) in values.enumerated() {
+                        let pt = CGPoint(x: g.size.width * CGFloat(i) / CGFloat(values.count - 1),
+                                         y: g.size.height * (1 - CGFloat((v - lo) / span)))
+                        if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                    }
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            } else {
+                Capsule().fill(color.opacity(0.3)).frame(height: 3).frame(maxHeight: .infinity)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

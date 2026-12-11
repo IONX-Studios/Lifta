@@ -18,14 +18,17 @@ targets:
     info:
       path: LiftLog/Info.plist
       properties:
-        CFBundleDisplayName: LiftLog
+        CFBundleDisplayName: Spotter
         UILaunchScreen: {}
-        UIUserInterfaceStyle: Dark
+        UIDesignRequiresCompatibility: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.spotter.workout
+            CFBundleURLSchemes: [spotter]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Take progress photos.
         NSPhotoLibraryUsageDescription: Add progress photos and videos.
         NSLocationWhenInUseUsageDescription: Spot which gym you're at and when you get home.
-        NSLocationAlwaysAndWhenInUseUsageDescription: Switch to your gym when you arrive and ask about your pump when you get home, even with LiftLog closed.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Switch to your gym when you arrive and ask about your pump when you get home, even with Spotter closed.
         NSHealthUpdateUsageDescription: Save your workouts and weigh-ins to Apple Health.
         NSHealthShareUsageDescription: Read your body weight from Apple Health.
         NSSupportsLiveActivities: true
@@ -41,7 +44,7 @@ targets:
     info:
       path: LiftLogWidget/Info.plist
       properties:
-        CFBundleDisplayName: LiftLog
+        CFBundleDisplayName: Spotter
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
