@@ -92,6 +92,16 @@ struct RepCamView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var count: Int { max(0, cam.reps + offset) }
+    private var title: String { who.map { "Counting \($0)" } ?? "Counting you" }
+    private var status: String {
+        if cam.denied { return "Camera access is off. Turn it on in Settings › Lifta." }
+        if let j = cam.joint { return "\(j) tracked · full range" }
+        return who == nil ? "Prop the phone up and step back so your whole body is in frame" : "Get their whole body in frame"
+    }
+    private var logLabel: String {
+        let load = Bodyweight.label(weight, bodyweight: bodyweight) + (bodyweight && weight == 0 ? "" : " lbs")
+        return "Log \(count) reps" + (who.map { " for \($0)" } ?? "") + " · " + load
+    }
 
     var body: some View {
         ZStack {
@@ -111,7 +121,7 @@ struct RepCamView: View {
                 HStack {
                     circleButton("xmark", "Close camera") { dismiss() }
                     Spacer()
-                    (Text(who.map { "Counting \($0)" } ?? "Counting you").foregroundColor(.blue) + Text(" · \(exercise)"))
+                    (Text(title).foregroundColor(.blue) + Text(" · \(exercise)"))
                         .font(.subheadline.bold()).lineLimit(1)
                         .padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.6), in: Capsule())
                     Spacer()
@@ -125,8 +135,7 @@ struct RepCamView: View {
                 Spacer()
                 VStack(spacing: 12) {
                     HStack {
-                        Text(cam.denied ? "Camera access is off. Turn it on in Settings › Lifta." : cam.joint.map { "\($0) tracked · full range" }
-                             ?? (who == nil ? "Prop the phone up and step back so your whole body is in frame" : "Get their whole body in frame"))
+                        Text(status)
                             .foregroundStyle(.secondary)
                         Spacer()
                         if cam.joint != nil { Text("Good lock").bold().foregroundStyle(.green) }
@@ -139,7 +148,7 @@ struct RepCamView: View {
                     }
                     .buttonStyle(.bordered).tint(.white)
                     Button { onLog(count); dismiss() } label: {
-                        Text("Log \(count) reps" + (who.map { " for \($0)" } ?? "") + " · " + Bodyweight.label(weight, bodyweight: bodyweight) + (bodyweight && weight == 0 ? "" : " lbs")).font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+                        Text(logLabel).font(.headline).frame(maxWidth: .infinity, minHeight: 40)
                     }
                     .buttonStyle(.borderedProminent).tint(.blue).controlSize(.large)
                 }
