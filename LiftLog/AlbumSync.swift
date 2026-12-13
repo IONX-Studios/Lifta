@@ -13,6 +13,9 @@ import Vision
     static let libraryBatch = 400
     static var name: String? { UserDefaults.standard.string(forKey: nameKey) }
     private static var running = false
+    /// Photos looked at so far in this session (for the progress text).
+    static var scanned = 0
+    static var isRunning: Bool { running }
 
     static func authorized() async -> Bool {
         let s = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -62,6 +65,11 @@ import Vision
         guard library || album != nil else { return 0 }
         running = true
         defer { running = false }
+        let have = Set(Store.all(BodyLog.self, ctx).compactMap(\.assetID).map { String($0.split(separator: "#").first ?? "") })
+        let workouts = Store.all(Workout.self, ctx).filter { $0.end != nil }
+        var added = 0
+        // The whole library goes a batch at a time until it's done (or you leave the app).
+        while true {
         let since = Date(timeIntervalSince1970: d.double(forKey: syncedKey))
         let opts = PHFetchOptions()
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
@@ -75,9 +83,6 @@ import Vision
             opts.fetchLimit = libraryBatch
             PHAsset.fetchAssets(with: .image, options: opts).enumerateObjects { a, _, _ in assets.append(a) }
         }
-        let have = Set(Store.all(BodyLog.self, ctx).compactMap(\.assetID).map { String($0.split(separator: "#").first ?? "") })
-        let workouts = Store.all(Workout.self, ctx).filter { $0.end != nil }
-        var added = 0
         for a in assets {
             defer { if let c = a.creationDate { d.set(c.timeIntervalSince1970, forKey: syncedKey) } }
             guard !have.contains(a.localIdentifier) else { continue }
@@ -121,6 +126,10 @@ import Vision
                 Store.savePhotos(ps, workoutStart: nil, needsReview: true, ctx)
                 added += ps.count
             }
+        }
+        scanned += assets.count
+        if !library || assets.count < libraryBatch || UIApplication.shared.applicationState == .background { break }
+        await Task.yield()
         }
         return added
     }

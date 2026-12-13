@@ -1,3 +1,6 @@
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 import SwiftData
 import SwiftUI
 
@@ -37,6 +40,7 @@ struct PhotosView: View {
                 } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 .accessibilityLabel("Album options")
             }
+            if AlbumSync.name == nil { FindGymPhotosCard() }
             let review = logs.filter { $0.needsReview && $0.hasPhoto }
             if !review.isEmpty && filter != "Review" {
                 HStack {
@@ -57,7 +61,7 @@ struct PhotosView: View {
                     Button("Done") { for l in photos { l.needsReview = false }; try? ctx.save(); filter = "All" }.font(.subheadline.bold())
                 }
             }
-            if mode != .best {
+            if mode == .timeline {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(["All"] + PhotoTag.all, id: \.self) { t in
@@ -72,7 +76,7 @@ struct PhotosView: View {
             }
             switch mode {
             case .timeline: timeline
-            case .compare: CompareView(tag: filter == "All" ? "Front" : filter, photos: photos)
+            case .compare: CompareView(photos: logs.filter(\.hasPhoto))
             case .best: BestView(photos: logs.filter(\.hasPhoto)) { detail = $0 }
             }
         }
@@ -81,9 +85,10 @@ struct PhotosView: View {
         .sheet(item: $detail) { PhotoDetailSheet(log: $0) }
     }
 
-    /// One tile per pose per day: same-pose shots from one day stack into a folder showing the best one.
+    /// One tile per pose per day: shots of the exact same named pose stack into a folder showing the best one.
+    /// Photos without a clear pose stay on their own, even when they show the same muscles.
     static func folders(_ ps: [BodyLog]) -> [[BodyLog]] {
-        let groups = Dictionary(grouping: ps) { $0.pose ?? $0.allTags.first ?? "Photo" }
+        let groups = Dictionary(grouping: ps) { l in l.pose.flatMap { PhysiquePose.named($0)?.id } ?? "\(l.persistentModelID.hashValue)" }
         return groups.values.map { g in g.sorted { ($0.starred ? 1 : 0, $0.score, $0.date) > ($1.starred ? 1 : 0, $1.score, $1.date) } }
             .sorted { ($0.first?.date ?? .distantPast) > ($1.first?.date ?? .distantPast) }
     }
@@ -181,11 +186,17 @@ struct Thumb: View {
     /// Small tiles (zoomed out): no text, smaller decode.
     var compact = false
     var corner: CGFloat = 10
+    @State var img: UIImage?
     var body: some View {
         Color(.tertiarySystemFill)
             .aspectRatio(3 / 4, contentMode: .fit)
             .overlay {
-                if let img = Thumbs.image(log) { Image(uiImage: img).resizable().scaledToFill() }
+                if let img = img ?? Thumbs.cached(log) { Image(uiImage: img).resizable().scaledToFill() }
+            }
+            // Decoding happens off the main thread, so switching filters or zooming never waits on images.
+            .task(id: log.persistentModelID) {
+                img = Thumbs.cached(log)
+                if img == nil { img = await Thumbs.load(log) }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner))
             .overlay(alignment: .bottomLeading) {
@@ -199,29 +210,169 @@ struct Thumb: View {
     }
 }
 
+/// First vs latest shot of the same pose, cropped and scaled so your body is the same size in both,
+/// with a short overview of what changed.
 struct CompareView: View {
-    let tag: String
     let photos: [BodyLog]
+    @Query(sort: \BodyLog.date) private var logs: [BodyLog]
+    @Query(sort: \Measurement.date) private var measures: [Measurement]
+    @State private var pose: String?
+    @State private var aligned: [PersistentIdentifier: UIImage] = [:]
+    @State private var ratios: [PersistentIdentifier: Double] = [:]
+    @State private var overview: String?
+
+    /// Named poses you've shot on at least two different days.
+    private var poses: [PhysiquePose] {
+        PhysiquePose.all.filter { p in Set(photos.filter { $0.pose == p.id }.map { Calendar.current.startOfDay(for: $0.date) }).count >= 2 }
+    }
+
+    /// Best shot from the first day and from the latest day of a pose.
+    private func pair(_ id: String) -> (BodyLog, BodyLog)? {
+        let ps = photos.filter { $0.pose == id }
+        let cal = Calendar.current
+        guard let first = ps.map(\.date).min(), let last = ps.map(\.date).max(), !cal.isDate(first, inSameDayAs: last) else { return nil }
+        func best(_ day: Date) -> BodyLog? { ps.filter { cal.isDate($0.date, inSameDayAs: day) }.max { ($0.starred ? 1 : 0, $0.score) < ($1.starred ? 1 : 0, $1.score) } }
+        guard let a = best(first), let b = best(last) else { return nil }
+        return (a, b)
+    }
+
     var body: some View {
-        let ps = photos.filter { PhotoTag.matches($0.allTags, tag) }.sorted { $0.date < $1.date }
-        if let a = ps.first, let b = ps.last, ps.count >= 2 {
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    ForEach([a, b]) { l in
-                        VStack(spacing: 4) {
-                            Thumb(log: l, label: "")
-                            Text(l.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+        let options = poses
+        let current = pose.flatMap { p in options.first { $0.id == p } } ?? options.first
+        VStack(alignment: .leading, spacing: 10) {
+            if options.isEmpty {
+                Text("Take the same pose on two different days to compare. Compare only matches identical poses, so the change you see is real.")
+                    .foregroundStyle(.secondary).card()
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(options) { p in
+                            Button { pose = p.id } label: {
+                                Text(p.name).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                                    .foregroundStyle(p.id == current?.id ? Color.white : Color.primary)
+                                    .background(p.id == current?.id ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
+                            }
                         }
                     }
                 }
-                let days = Int(b.date.timeIntervalSince(a.date) / 86_400)
-                Text("\(tag): first vs latest · \(days) days apart").font(.caption).foregroundStyle(.secondary)
+                if let current, let pr = pair(current.id) {
+                    let a = pr.0, b = pr.1
+                    HStack(spacing: 8) {
+                        ForEach([a, b]) { l in
+                            VStack(spacing: 4) {
+                                Color(.tertiarySystemFill).aspectRatio(3 / 4, contentMode: .fit)
+                                    .overlay { if let img = aligned[l.persistentModelID] { Image(uiImage: img).resizable().scaledToFill() } else { ProgressView() } }
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                Text(l.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("What changed", systemImage: "sparkles").font(.subheadline.bold())
+                        Text(overview ?? "Looking…").font(.subheadline).foregroundStyle(overview == nil ? .secondary : .primary)
+                    }
+                    .card()
+                    .task(id: "\(a.persistentModelID.hashValue)-\(b.persistentModelID.hashValue)") { await prepare(a, b, current) }
+                }
             }
-        } else {
-            Text("Add at least two \(tag.lowercased()) photos to compare. Pick a muscle above.").foregroundStyle(.secondary).card()
+        }
+    }
+
+    private func prepare(_ a: BodyLog, _ b: BodyLog, _ p: PhysiquePose) async {
+        overview = nil
+        for l in [a, b] where aligned[l.persistentModelID] == nil {
+            guard let d = l.photo else { continue }
+            let r = await Task.detached(priority: .userInitiated) { BodyAlign.crop(d) }.value
+            if let r { aligned[l.persistentModelID] = r.image; ratios[l.persistentModelID] = r.shoulderToHip }
+        }
+        let facts = CompareFacts.make(pose: p.name, a: a.date, b: b.date, logs: logs, measures: measures,
+                                      ratioA: ratios[a.persistentModelID], ratioB: ratios[b.persistentModelID])
+        let o = await CompareFacts.overview(facts)
+        if !Task.isCancelled { overview = o }
+    }
+}
+
+/// Crops a photo around the body so the torso is the same height in every picture.
+enum BodyAlign {
+    static func crop(_ data: Data) -> (image: UIImage, shoulderToHip: Double?)? {
+        guard let ui = UIImage(data: data) else { return nil }
+        // Draw upright (and at most 1600 px) first so pose points and pixels agree.
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let size = GymPhoto.fit(ui.size, 1600)
+        let up = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in ui.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let cg = up.cgImage, let r = PoseEngine.read(cg) else { return (up, nil) }
+        let p = r.points
+        let shoulders = ["left_shoulder_1_joint", "right_shoulder_1_joint"].compactMap { p[$0] }
+        let hips = ["left_upLeg_joint", "right_upLeg_joint"].compactMap { p[$0] }
+        guard !shoulders.isEmpty, !hips.isEmpty else { return (up, nil) }
+        let W = Double(cg.width), H = Double(cg.height)
+        let neck = (shoulders.map { $0[0] }.reduce(0, +) / Double(shoulders.count), shoulders.map { $0[1] }.reduce(0, +) / Double(shoulders.count))
+        let hip = (hips.map { $0[0] }.reduce(0, +) / Double(hips.count), hips.map { $0[1] }.reduce(0, +) / Double(hips.count))
+        let torso = max((neck.1 - hip.1) * H, 40)
+        // Frame: head to about the knees, torso centred a little above the middle, 3:4.
+        let h = torso * 3.2, w = h * 0.75
+        let cx = (neck.0 + hip.0) / 2 * W, cy = (1 - (neck.1 + hip.1) / 2) * H - torso * 0.3
+        let rect = CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h).integral
+        let out = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 800), format: fmt).image { _ in
+            UIColor.black.setFill()
+            UIRectFill(CGRect(x: 0, y: 0, width: 600, height: 800))
+            let k = 600 / w
+            up.draw(in: CGRect(x: -rect.minX * k, y: -rect.minY * k, width: W * k, height: H * k))
+        }
+        let ratio = shoulders.count == 2 && hips.count == 2
+            ? abs(shoulders[0][0] - shoulders[1][0]) / max(abs(hips[0][0] - hips[1][0]), 0.01) : nil
+        return (out, ratio)
+    }
+}
+
+/// Measured differences between two photo dates. Code finds the numbers; a language model (when the phone has one)
+/// only words them.
+enum CompareFacts {
+    static func make(pose: String, a: Date, b: Date, logs: [BodyLog], measures: [Measurement], ratioA: Double?, ratioB: Double?) -> [String] {
+        var f = ["Pose: \(pose). \(Int(b.timeIntervalSince(a) / 86_400)) days apart."]
+        func weight(near d: Date) -> Double? { logs.filter { $0.weight != nil }.min { abs($0.date.timeIntervalSince(d)) < abs($1.date.timeIntervalSince(d)) }?.weight }
+        if let wa = weight(near: a), let wb = weight(near: b), wa != wb {
+            f.append("Bodyweight \(fmtWeight(wa)) → \(fmtWeight(wb)) lbs (\(wb > wa ? "+" : "")\(fmtWeight(wb - wa))).")
+        }
+        for n in ["Waist", "Arms", "Chest", "Shoulders"] {
+            let ms = measures.filter { $0.name == n }
+            func near(_ d: Date) -> Double? { ms.min { abs($0.date.timeIntervalSince(d)) < abs($1.date.timeIntervalSince(d)) }?.value }
+            if let x = near(a), let y = near(b), abs(y - x) >= 0.25 { f.append("\(n) \(fmtWeight(x)) → \(fmtWeight(y)) in.") }
+        }
+        if let x = ratioA, let y = ratioB, x > 0 {
+            let pct = (y - x) / x * 100
+            if abs(pct) >= 3 { f.append("Shoulder-to-hip width in the photos \(pct > 0 ? "up" : "down") \(Int(abs(pct).rounded()))% (wider shoulders or a tighter waist).") }
+            else { f.append("Shoulder-to-hip shape about the same in the photos.") }
+        }
+        return f
+    }
+
+    static func overview(_ facts: [String]) async -> String {
+        let plain = facts.count <= 1 ? facts.joined() + " No big measurable change yet; lighting and pump matter at this range."
+            : facts.joined(separator: " ")
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), let text = await AIOverview.write(facts) { return text }
+        #endif
+        return plain
+    }
+}
+
+#if canImport(FoundationModels)
+@available(iOS 26.0, *)
+enum AIOverview {
+    /// Two or three plain sentences from the measured facts. Never invents numbers.
+    static func write(_ facts: [String]) async -> String? {
+        guard case .available = SystemLanguageModel.default.availability else { return nil }
+        let session = LanguageModelSession(instructions: "You summarize physique progress for a lifter. Use only the facts given. "
+            + "Say whether anything changed a lot, in 2–3 short, plain sentences. No advice, no emojis, no made-up numbers.")
+        do { return try await session.respond(to: facts.joined(separator: "\n")).content } catch {
+            print("AIOverview: \(error)")
+            return nil
         }
     }
 }
+#endif
 
 /// The best shot of every pose and muscle you've photographed. Your ★ wins; otherwise a shot from your latest
 /// session replaces the old best if it's close (BestShot), and bests older than 6 weeks drop out.
@@ -405,11 +556,21 @@ struct AddPhotosSheet: View {
         UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 360, height: 480))?.jpegData(compressionQuality: 0.7)
     }
 
-    static func image(_ log: BodyLog) -> UIImage? {
-        let key = "\(log.persistentModelID.hashValue)" as NSString
-        if let img = cache.object(forKey: key) { return img }
-        guard let d = log.thumb ?? log.photo.flatMap(make), let img = UIImage(data: d) else { return nil }
-        cache.setObject(img, forKey: key)
+    private static func key(_ log: BodyLog) -> NSString { "\(log.persistentModelID.hashValue)" as NSString }
+
+    static func cached(_ log: BodyLog) -> UIImage? { cache.object(forKey: key(log)) }
+
+    /// Reads the stored thumbnail and decodes it in the background.
+    static func load(_ log: BodyLog) async -> UIImage? {
+        if let img = cached(log) { return img }
+        let k = key(log)
+        let data = log.thumb
+        let full = data == nil ? log.photo : nil
+        let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let d = data ?? full.flatMap(make), let ui = UIImage(data: d) else { return nil }
+            return ui.preparingForDisplay() ?? ui
+        }.value
+        if let img { cache.setObject(img, forKey: k) }
         return img
     }
 
@@ -425,5 +586,70 @@ struct AddPhotosSheet: View {
             if i % 20 == 19 { try? ctx.save(); await Task.yield() }
         }
         if !todo.isEmpty { try? ctx.save() }
+    }
+}
+
+/// Re-reads the pose of every saved photo once whenever the pose rules change, so old photos get the new labels.
+/// Only the pose and score change; your tags and stars stay.
+@MainActor enum PoseRecheck {
+    static let version = 3
+    private static let key = "poseRulesVersion"
+
+    static func run(_ ctx: ModelContext) async {
+        guard UserDefaults.standard.integer(forKey: key) < version else { return }
+        let all = (try? ctx.fetch(FetchDescriptor<BodyLog>(predicate: #Predicate { $0.hasPhoto }))) ?? []
+        for (i, l) in all.enumerated() {
+            guard let d = l.photo else { continue }
+            let r = await Task.detached(priority: .utility) { () -> (String?, Double)? in
+                guard let ui = UIImage(data: d) else { return nil }
+                let read = VideoFrames.read(ui: ui)
+                return (read?.isPose == true ? read?.label : nil, ui.cgImage.map { PoseEngine.stillScore($0, read) } ?? 0)
+            }.value
+            // Only a clear new reading replaces the old label (guided-video frames keep theirs otherwise).
+            // Frames from videos were scored with motion too; keep their score.
+            if let r, let pose = r.0 {
+                if l.pose != pose { l.pose = pose }
+                if l.assetID?.contains("#") != true { l.score = r.1 }
+            }
+            if i % 10 == 9 { try? ctx.save(); await Task.yield() }
+        }
+        try? ctx.save()
+        UserDefaults.standard.set(version, forKey: key)
+    }
+}
+
+/// One tap: link the whole photo library and pull in the gym shots.
+struct FindGymPhotosCard: View {
+    @Environment(\.modelContext) private var ctx
+    @State private var busy = false
+    @State private var note: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkle.magnifyingglass").font(.title2).foregroundStyle(Color.accent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Find your gym photos").font(.subheadline.bold())
+                Text(note ?? "Scans your whole library and picks out physique and gym shots of you. You confirm each one.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if busy { ProgressView() } else {
+                Button("Scan") { Task { await scan() } }.buttonStyle(.borderedProminent)
+            }
+        }
+        .card()
+    }
+
+    private func scan() async {
+        guard await AlbumSync.authorized() else { note = "Allow photo access in Settings › Lifta › Photos (All Photos)."; return }
+        guard !AlbumSync.isRunning else { note = "Already checking your photos. Found ones show up in Review."; return }
+        AlbumSync.scanned = 0
+        busy = true
+        let first = Store.all(Workout.self, ctx).map(\.start).min()
+        AlbumSync.link(id: AlbumSync.libraryID, name: "Whole library", importExisting: true,
+                       from: first?.addingTimeInterval(-30 * 86_400) ?? Date.now.addingTimeInterval(-365 * 86_400))
+        let n = await AlbumSync.sync(ctx)
+        busy = false
+        note = "Checked \(AlbumSync.scanned) photos, found \(n). New ones are picked up each time you open Lifta."
     }
 }

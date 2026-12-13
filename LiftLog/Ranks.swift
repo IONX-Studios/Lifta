@@ -66,6 +66,9 @@ enum Ranking {
         let advanced: Double
         let lower: Bool
         let members: [String: Double]
+        /// The real lifts. When you've logged one, only those count, so a machine or variation can't inflate the rank.
+        static let mains: Set<String> = ["Barbell Bench Press", "Barbell Row", "Pull-up", "Overhead Press", "EZ Bar Curl", "Close-Grip Bench",
+                                         "Back Squat", "Deadlift"]
     }
 
     static let bench = Standard(name: "Bench press", advanced: 1.5, lower: false, members: [
@@ -161,7 +164,9 @@ enum Ranking {
     /// World percentile for one standard from your best estimated max per exercise.
     static func score(_ s: Standard, best: [String: Double], bodyweight: Double, sex: Sex, age: Int? = nil) -> Double? {
         guard bodyweight > 0 else { return nil }
-        let eq = s.members.compactMap { name, k in best[name].map { $0 * k } }.max()
+        // Your real lift if you've done it; otherwise the best of the similar ones.
+        let mains = s.members.filter { Standard.mains.contains($0.key) }.compactMap { name, k in best[name].map { $0 * k } }
+        let eq = mains.max() ?? s.members.compactMap { name, k in best[name].map { $0 * k } }.max()
         return eq.map { percentile($0, median: median(s, bodyweight: bodyweight, sex: sex, age: age)) }
     }
 

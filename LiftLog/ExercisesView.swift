@@ -80,7 +80,7 @@ struct ExercisesView: View {
         }
     }
 
-    private func matches(_ e: Exercise) -> Bool { query.isEmpty || e.name.localizedCaseInsensitiveContains(query) }
+    private func matches(_ e: Exercise) -> Bool { ExerciseSearch.matches(e.name, query) }
 }
 
 struct ExercisePicker: View {
@@ -99,7 +99,7 @@ struct ExercisePicker: View {
             List {
                 Toggle("Only what \(gym?.name ?? "this gym") has", isOn: $onlyHere)
                 ForEach(muscleOrder, id: \.self) { m in
-                    let xs = all.filter { $0.muscle == m && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
+                    let xs = all.filter { $0.muscle == m && ExerciseSearch.matches($0.name, query)
                         && (!onlyHere || gym?.has($0.equipment) != false) }.sorted { $0.liked && !$1.liked }
                     if !xs.isEmpty {
                         Section(m) {

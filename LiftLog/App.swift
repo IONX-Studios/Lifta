@@ -95,7 +95,7 @@ struct RootView: View {
             if let p = PlanShare.parse(url) { shared = SharedPlan(payload: p) } else { print("RootView: ignored link \(url.absoluteString.prefix(80))") }
         }
         .onChange(of: phase, initial: true) { _, p in
-            if p == .active { HealthSync.syncAll(ctx); Task { await Thumbs.backfill(ctx); await AlbumSync.sync(ctx) } } // thumbnails for old photos, then the linked album
+            if p == .active { HealthSync.syncAll(ctx); Task { await Thumbs.backfill(ctx); await PoseRecheck.run(ctx); await AlbumSync.sync(ctx) } } // thumbnails for old photos, then the linked album
         }
     }
 }

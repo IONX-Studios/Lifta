@@ -636,10 +636,14 @@ enum PoseScore {
         let up = wrists.count == 2 && wrists.allSatisfy { $0.y > neckY }
         let armsDown = wrists.count == 2 && wrists.allSatisfy { $0.y < (hipY ?? neckY - torso) + torso * 0.2 }
         let bends = [angle(ls, le, lw), angle(rs, re, rw)].compactMap { $0 }
-        // Victory: both arms up and out in a V, fists well above the head, elbows above the shoulders and nearly straight.
-        // (Double biceps differs: elbows at shoulder height and bent about 90°.)
-        let victory = up && wrists.allSatisfy { $0.y > neckY + torso * 0.5 && abs($0.x - midX) > sw * 0.5 }
-            && [le, re].compactMap({ $0 }).allSatisfy { $0.y > neckY + torso * 0.15 } && (bends.min() ?? 0) >= 120
+        // Victory: arms up and out in a V. The forearms point outward, so each fist is above AND further out than its elbow.
+        // (Double biceps differs: the forearms stand straight up, fists stacked over or inside the elbows.)
+        let victory: Bool = {
+            guard up else { return false }
+            let arms = [(le, lw), (re, rw)].compactMap { e, w in e.flatMap { e in w.map { (e, $0) } } }
+            guard !arms.isEmpty, wrists.allSatisfy({ $0.y > neckY + torso * 0.35 }) else { return false }
+            return arms.allSatisfy { e, w in w.y > e.y + torso * 0.05 && abs(w.x - midX) > abs(e.x - midX) + torso * 0.06 }
+        }()
         // Lat spread: elbows pushed out past the shoulders, bent, fists on the waist.
         let spread: Bool = {
             guard let a = le, let b = re, let sl = ls, let sr = rs, let hy = hipY, wrists.count == 2 else { return false }
@@ -822,5 +826,34 @@ enum BestShot {
         let lastDay = Calendar.current.startOfDay(for: lastDate)
         guard let latest = recent.filter({ $0.date >= lastDay }).max(by: { $0.score < $1.score }) else { return best.index }
         return latest.score >= best.score * closeEnough ? latest.index : best.index
+    }
+}
+
+// MARK: - Exercise search
+
+/// Gym shorthand in search: "RDL", "OHP", "DB press", "BB row", or the first letters of the name ("IDP").
+enum ExerciseSearch {
+    static let shorthand: [String: String] = [
+        "rdl": "romanian deadlift", "sldl": "single-leg romanian deadlift", "slrdl": "single-leg romanian deadlift",
+        "ohp": "overhead press", "bss": "bulgarian split squat", "cgbp": "close-grip bench", "cg": "close-grip",
+        "bp": "bench press", "dl": "deadlift", "ht": "hip thrust", "lp": "leg press", "lpd": "lat pulldown", "pd": "pulldown",
+        "pu": "pull-up", "cu": "chin-up", "fp": "face pull", "lr": "lateral raise", "lat raise": "lateral raise",
+        "db": "dumbbell", "dbs": "dumbbell", "bb": "barbell", "kb": "kettlebell", "ez": "ez bar", "sm": "smith",
+        "tbar": "t-bar", "pec fly": "fly", "skulls": "skull crusher", "abs": "crunch",
+    ]
+
+    /// "Incline Dumbbell Press" → "idp".
+    static func initials(_ name: String) -> String {
+        name.lowercased().split { $0 == " " || $0 == "-" }.compactMap(\.first).map(String.init).joined()
+    }
+
+    static func matches(_ name: String, _ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return true }
+        let n = name.lowercased()
+        if n.contains(q) || initials(name) == q.replacingOccurrences(of: " ", with: "") { return true }
+        if let full = shorthand[q], n.contains(full) { return true }
+        // Word by word, so "db incline" finds Incline Dumbbell Press.
+        return q.split(separator: " ").allSatisfy { w in n.contains(shorthand[String(w)] ?? String(w)) }
     }
 }

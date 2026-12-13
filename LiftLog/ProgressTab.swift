@@ -1,4 +1,6 @@
+import AVKit
 import Charts
+import PhotosUI
 import SwiftData
 import SwiftUI
 
@@ -305,6 +307,9 @@ struct LogLiftSheet: View {
     @State private var weight: Double = 0
     @State private var reps = 1
     @State private var date = Date.now
+    @State private var videoItem: PhotosPickerItem?
+    @State private var video: String?
+    @State private var videoNote: String?
 
     var body: some View {
         NavigationStack {
@@ -315,6 +320,16 @@ struct LogLiftSheet: View {
                 HStack { Text("Weight (lbs)"); Spacer(); TextField("0", value: $weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90) }
                 Stepper("Reps: \(reps)", value: $reps, in: 1...50)
                 DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
+                Section {
+                    PhotosPicker(selection: $videoItem, matching: .videos) {
+                        Label(video == nil ? "Add a video of the lift" : "Video added", systemImage: video == nil ? "video.badge.plus" : "checkmark.circle.fill")
+                    }
+                } footer: { Text(videoNote ?? "Optional. Proof for the PR; it's kept in Lifta.") }
+            }
+            .onChange(of: videoItem) { _, item in
+                guard let item else { return }
+                videoNote = "Adding video…"
+                Task { video = await LiftVideo.save(item); videoNote = video == nil ? "Couldn't add that video." : nil }
             }
             .navigationTitle("Log a lift")
             .navigationBarTitleDisplayMode(.inline)
@@ -322,7 +337,11 @@ struct LogLiftSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if let exercise { Store.logPastLift(exercise, weight: weight, reps: reps, on: date, gym: gyms.current(gymName), ctx) }
+                        if let exercise {
+                            let s = Store.logPastLift(exercise, weight: weight, reps: reps, on: date, gym: gyms.current(gymName), ctx)
+                            s.video = video
+                            try? ctx.save()
+                        }
                         dismiss()
                     }
                     .disabled(exercise == nil)
@@ -394,6 +413,10 @@ struct WorkoutSummary: View {
     @State private var addingExercise = false
     @State private var photo: BodyLog?
     @State private var folder: PhotoFolder?
+    @State private var playing: PlayVideo?
+    @State private var pickingVideo = false
+    @State private var videoItem: PhotosPickerItem?
+    @State private var videoFor: SetLog?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -439,17 +462,24 @@ struct WorkoutSummary: View {
             ForEach(workout.sortedEntries) { e in
                 Section {
                     ForEach(Array(e.sortedSets.filter(\.done).enumerated()), id: \.element.id) { i, s in
-                        PastSetRow(set: s, number: i + 1)
+                        PastSetRow(set: s, number: i + 1) { playing = s.video.map { PlayVideo(url: LiftVideo.url($0)) } }
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) { Store.delete(s, ctx) } label: { Label("Delete", systemImage: "trash") }
+                            }
+                            .swipeActions(edge: .leading) {
+                                Button { videoFor = s; pickingVideo = true } label: { Label("Video", systemImage: "video.badge.plus") }.tint(.blue)
                             }
                     }
                     Button { Store.addPastSet(to: e, ctx) } label: { Label("Add set", systemImage: "plus") }.font(.subheadline)
                 } header: { Text(e.exerciseName) }
             }
             Section {
+                ForEach(workout.sortedEntries) { e in Label(e.exerciseName, systemImage: "line.3.horizontal").foregroundStyle(.primary) }
+                    .onMove { Store.move(workout, from: $0, to: $1) }
                 Button { addingExercise = true } label: { Label("Add exercise", systemImage: "plus") }
-            } footer: { Text("Tap a weight or rep count to fix it. Swipe left on a set to delete it.") }
+            } header: { Text("Order · hold and drag, or tap Edit") } footer: {
+                Text("Tap a weight or rep count to fix it. Swipe left on a set to delete it, right to add a video.")
+            }
         }
         .navigationTitle(workout.name)
         .sheet(isPresented: $addingExercise) {
@@ -457,11 +487,20 @@ struct WorkoutSummary: View {
         }
         .sheet(item: $photo) { PhotoDetailSheet(log: $0) }
         .sheet(item: $folder) { PhotoFolderSheet(folder: $0) }
+        .fullScreenCover(item: $playing) { v in VideoPlayer(player: AVPlayer(url: v.url)).ignoresSafeArea().overlay(alignment: .topLeading) {
+            Button { playing = nil } label: { Image(systemName: "xmark.circle.fill").font(.title).padding() }.accessibilityLabel("Close video")
+        } }
+        .photosPicker(isPresented: $pickingVideo, selection: $videoItem, matching: .videos)
+        .onChange(of: videoItem) { _, item in
+            guard let item, let s = videoFor else { return }
+            Task { if let name = await LiftVideo.save(item) { s.video = name; try? ctx.save() }; videoItem = nil }
+        }
         .onDisappear { try? ctx.save() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(role: .destructive) { deleting = workout } label: { Image(systemName: "trash") }.accessibilityLabel("Delete workout")
             }
+            ToolbarItem(placement: .secondaryAction) { EditButton() }
         }
         .deleteWorkoutDialog($deleting) { w in dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { Store.deleteWorkout(w, ctx) } }
     }
@@ -595,6 +634,7 @@ struct Sparkline: View {
 struct PastSetRow: View {
     @Bindable var set: SetLog
     let number: Int
+    var onPlay: () -> Void = {}
     var body: some View {
         HStack(spacing: 8) {
             Text(set.kind == SetKind.regular.rawValue ? "Set \(number)" : SetKind(rawValue: set.kind)?.title ?? set.kind)
@@ -603,7 +643,38 @@ struct PastSetRow: View {
             Text("×").foregroundStyle(.secondary)
             TextField("reps", value: $set.reps, format: .number).keyboardType(.numberPad).frame(width: 40)
             Text("RIR \(set.rir)").font(.caption).foregroundStyle(.secondary)
+            if set.video != nil {
+                Button(action: onPlay) { Image(systemName: "play.circle.fill").font(.title3) }.buttonStyle(.borderless).accessibilityLabel("Play video")
+            }
         }
         .monospacedDigit()
+    }
+}
+
+struct PlayVideo: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// Videos of lifts (PR proof), copied into the app so they survive edits to your Photos library.
+enum LiftVideo {
+    static var folder: URL {
+        let u = URL.documentsDirectory.appendingPathComponent("LiftVideos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+    static func url(_ name: String) -> URL { folder.appendingPathComponent(name) }
+
+    /// Copies a picked video in and returns its file name.
+    static func save(_ item: PhotosPickerItem) async -> String? {
+        do {
+            guard let m = try await item.loadTransferable(type: Movie.self) else { return nil }
+            let name = UUID().uuidString + "." + (m.url.pathExtension.isEmpty ? "mov" : m.url.pathExtension)
+            try FileManager.default.moveItem(at: m.url, to: url(name))
+            return name
+        } catch {
+            print("LiftVideo: couldn't save: \(error)")
+            return nil
+        }
     }
 }

@@ -183,6 +183,8 @@ enum SetKind: String, CaseIterable, Identifiable {
     var doneAt: Date?
     /// Seconds rested before this set.
     var restTaken: Int?
+    /// A video of the set (a PR, say): file name in LiftVideo's folder.
+    var video: String?
     var prevText: String
     var uid: String = UUID().uuidString
     var entry: WorkoutExercise?

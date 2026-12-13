@@ -308,7 +308,8 @@ struct Point: Identifiable {
     }
 
     /// Logs one lift on a past date: into that day's workout if there is one, else a new one-set workout.
-    static func logPastLift(_ ex: Exercise, weight: Double, reps: Int, on date: Date, gym: Gym?, _ ctx: ModelContext) {
+    @discardableResult
+    static func logPastLift(_ ex: Exercise, weight: Double, reps: Int, on date: Date, gym: Gym?, _ ctx: ModelContext) -> SetLog {
         let cal = Calendar.current
         let w: Workout
         if let have = all(Workout.self, ctx).first(where: { $0.end != nil && cal.isDate($0.start, inSameDayAs: date) }) { w = have } else {
@@ -329,6 +330,7 @@ struct Point: Identifiable {
         ctx.insert(s)
         e.sets.append(s)
         try? ctx.save()
+        return s
     }
 
     /// "Add set" on a finished workout: a logged copy of the last set.

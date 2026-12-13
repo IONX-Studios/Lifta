@@ -507,3 +507,26 @@ final class VictoryPoseTests: XCTestCase {
         XCTAssertEqual(spread?.label, "back-spread")
     }
 }
+
+final class MainLiftRankTests: XCTestCase {
+    func testMachineDoesNotBeatARealBench() {
+        // Big machine numbers, modest bench: the bench decides.
+        let both = Ranking.ranks(best: ["Barbell Bench Press": 185, "Machine Chest Press": 400], holds: [:], bodyweight: 180, sex: .male)[.chest]!
+        let benchOnly = Ranking.ranks(best: ["Barbell Bench Press": 185], holds: [:], bodyweight: 180, sex: .male)[.chest]!
+        XCTAssertEqual(both.score, benchOnly.score, accuracy: 0.0001)
+        // No bench logged: the machine still ranks you.
+        XCTAssertNotNil(Ranking.ranks(best: ["Machine Chest Press": 200], holds: [:], bodyweight: 180, sex: .male)[.chest])
+    }
+}
+
+final class ExerciseSearchTests: XCTestCase {
+    func testShorthand() {
+        XCTAssertTrue(ExerciseSearch.matches("Romanian Deadlift", "RDL"))
+        XCTAssertTrue(ExerciseSearch.matches("Overhead Press", "ohp"))
+        XCTAssertTrue(ExerciseSearch.matches("Incline Dumbbell Press", "IDP"))
+        XCTAssertTrue(ExerciseSearch.matches("Incline Dumbbell Press", "db incline"))
+        XCTAssertTrue(ExerciseSearch.matches("Bulgarian Split Squat", "bss"))
+        XCTAssertFalse(ExerciseSearch.matches("Leg Extension", "RDL"))
+        XCTAssertTrue(ExerciseSearch.matches("Leg Extension", ""))
+    }
+}
