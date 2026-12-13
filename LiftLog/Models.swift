@@ -38,6 +38,8 @@ import SwiftData
     var replacedBy: String?
     /// "Left" or "Right" when one side is weaker.
     var weakSide: String?
+    /// Your own setup note ("seat 4, pin 7", tempo…), shown while you log.
+    var note: String = ""
 
     init(_ name: String, _ muscle: String, _ equipment: String, rest: Int, compound: Bool, pattern: String) {
         self.name = name
@@ -302,6 +304,22 @@ extension PartnerSet: LoggableSet {}
     static let names = ["Neck", "Shoulders", "Chest", "Arms", "Waist", "Hips", "Thighs"]
 }
 
+/// Next-day soreness for one muscle after a workout. muscle "" level 0 = answered "not sore".
+@Model final class Soreness {
+    var date: Date
+    var muscle: String
+    /// 1 mild, 2 sore, 3 very sore.
+    var level: Int
+    var workoutStart: Date?
+
+    init(muscle: String, level: Int, workoutStart: Date?) {
+        self.date = .now
+        self.muscle = muscle
+        self.level = level
+        self.workoutStart = workoutStart
+    }
+}
+
 @Model final class MuscleFeedback {
     var date: Date
     var muscle: String
@@ -340,6 +358,10 @@ enum Prefs {
     static let planMode = "planMode"
     static let profileID = "profileID"     // this phone's Lifta profile, shown as a QR code to partners
     static let profileName = "profileName"
+    static let startMonth = "startMonth"   // estimated month you started lifting, 1–12; 0 = not set
+    static let startYear = "startYear"     // estimated year you started lifting; 0 = not set
+    static let firstOpened = "firstOpened" // seconds since 1970, when Lifta was first opened
+    static let experience = "experience"   // "new" or "pro": how much the app explains
 }
 
 extension Array where Element == Gym {

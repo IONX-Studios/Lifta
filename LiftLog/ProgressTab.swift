@@ -239,7 +239,11 @@ struct HistoryView: View {
     @Environment(\.modelContext) private var ctx
     @Query(sort: \Workout.start, order: .reverse) private var workouts: [Workout]
     @State private var deleting: Workout?
-    @State private var unit = TrainingAge.weeks
+    @AppStorage(Prefs.startMonth) private var startMonth = 0
+    @AppStorage(Prefs.startYear) private var startYear = 0
+    @AppStorage(Prefs.trainingYears) private var legacyYears = 0.0
+    @AppStorage(Prefs.firstOpened) private var firstOpened = 0.0
+    @State private var editingStart = false
     @State private var month = Date.now
     @State private var opened: Workout?
     @State private var loggingPR = false
@@ -247,11 +251,19 @@ struct HistoryView: View {
     var body: some View {
         let finished = workouts.filter { $0.end != nil }
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Training for").font(.caption).foregroundStyle(.secondary)
-                Text(finished.last.map { unit.text(from: $0.start) } ?? "Not started").font(.title.bold())
-                Picker("Unit", selection: $unit) { ForEach(TrainingAge.allCases) { Text($0.rawValue.capitalized).tag($0) } }.pickerStyle(.segmented)
+            let since = LiftingSince.start(month: startMonth, year: startYear, firstWorkout: finished.last?.start, legacyYears: legacyYears)
+            let inApp = min(firstOpened > 0 ? Date(timeIntervalSince1970: firstOpened) : .now, finished.last?.start ?? .now)
+            Button { editingStart = true } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("LIFTING FOR").font(.caption2.weight(.bold)).tracking(0.6).foregroundStyle(.secondary)
+                    Text(since.map { LiftingSince.text(from: $0) } ?? "Not started").font(.title.bold()).foregroundStyle(.primary)
+                    Text((startYear > 0 ? "Since about \(startMonth > 0 ? Calendar.current.shortMonthSymbols[startMonth - 1] + " " : "")\(String(startYear)) · " : "Tap to add when you started · ")
+                         + "\(LiftingSince.text(from: inApp)) in Lifta")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(.plain)
             .card()
             HStack(spacing: 8) {
                 StatTile(value: "🔥 \(Streak.weeks(finished.map(\.start), freezes: true))", label: "week streak")
@@ -293,6 +305,19 @@ struct HistoryView: View {
         }
         .navigationDestination(item: $opened) { WorkoutSummary(workout: $0) }
         .sheet(isPresented: $loggingPR) { LogLiftSheet() }
+        .sheet(isPresented: $editingStart) {
+            NavigationStack {
+                Form {
+                    Section {
+                        StartedLiftingPicker(month: $startMonth, year: $startYear)
+                    } footer: { Text("A rough guess is fine. Lifta adds the time since then, so this is your real training age, not just time in the app.") }
+                }
+                .navigationTitle("When did you start?")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { if startYear > 0 { legacyYears = 0 }; editingStart = false } } }
+            }
+            .presentationDetents([.medium])
+        }
     }
 }
 
@@ -417,6 +442,8 @@ struct WorkoutSummary: View {
     @State private var pickingVideo = false
     @State private var videoItem: PhotosPickerItem?
     @State private var videoFor: SetLog?
+    @State private var reordering = false
+    @State private var supersetting: WorkoutExercise?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -459,10 +486,13 @@ struct WorkoutSummary: View {
                     }
                 }
             }
-            ForEach(workout.sortedEntries) { e in
+            let list = workout.sortedEntries
+            ForEach(Array(list.enumerated()), id: \.element.id) { idx, e in
                 Section {
                     ForEach(Array(e.sortedSets.filter(\.done).enumerated()), id: \.element.id) { i, s in
-                        PastSetRow(set: s, number: i + 1) { playing = s.video.map { PlayVideo(url: LiftVideo.url($0)) } }
+                        PastSetRow(set: s, number: i + 1, bodyweight: Bodyweight.check(e.exerciseName, equipment: e.equipment)) {
+                            playing = s.video.map { PlayVideo(url: LiftVideo.url($0)) }
+                        }
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) { Store.delete(s, ctx) } label: { Label("Delete", systemImage: "trash") }
                             }
@@ -471,20 +501,52 @@ struct WorkoutSummary: View {
                             }
                     }
                     Button { Store.addPastSet(to: e, ctx) } label: { Label("Add set", systemImage: "plus") }.font(.subheadline)
-                } header: { Text(e.exerciseName) }
+                } header: {
+                    HStack(spacing: 8) {
+                        MiniBody(muscle: e.muscle, size: 26)
+                        Text(e.exerciseName).textCase(nil).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        if e.superset != 0 { SupersetPill(group: e.superset) }
+                        Spacer()
+                        Menu {
+                            if idx + 1 < list.count {
+                                let next = list[idx + 1]
+                                Button { Store.toggleSuperset(e, with: next) } label: {
+                                    Label(e.superset != 0 && e.superset == next.superset ? "Undo superset" : "Superset with \(next.exerciseName)", systemImage: "link")
+                                }
+                            }
+                            Button { supersetting = e } label: { Label("Add a superset exercise", systemImage: "plus.square.on.square") }
+                            Button { reordering = true } label: { Label("Reorder exercises", systemImage: "arrow.up.arrow.down") }
+                            Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove exercise", systemImage: "trash") }
+                        } label: { Image(systemName: "ellipsis.circle").font(.body) }
+                        .accessibilityLabel("Options for \(e.exerciseName)")
+                    }
+                }
             }
             Section {
-                ForEach(workout.sortedEntries) { e in Label(e.exerciseName, systemImage: "line.3.horizontal").foregroundStyle(.primary) }
-                    .onMove { Store.move(workout, from: $0, to: $1) }
                 Button { addingExercise = true } label: { Label("Add exercise", systemImage: "plus") }
-            } header: { Text("Order · hold and drag, or tap Edit") } footer: {
-                Text("Tap a weight or rep count to fix it. Swipe left on a set to delete it, right to add a video.")
+            } footer: {
+                Text("Tap a weight or rep count to fix it, then Save. Swipe left on a set to delete it, right to add a video. ⋯ on an exercise to superset, reorder or remove it.")
             }
         }
+        .scrollDismissesKeyboard(.immediately)
+        .keyboardDone()
         .navigationTitle(workout.name)
         .sheet(isPresented: $addingExercise) {
             ExercisePicker { ex in Store.addPastExercise(ex, to: workout, ctx) }
         }
+        .sheet(item: $supersetting) { e in
+            ExercisePicker { ex in
+                Store.addPastExercise(ex, to: workout, ctx)
+                // Put it right after `e` and pair them.
+                if let added = workout.sortedEntries.last(where: { $0.exerciseName == ex.name }) {
+                    var l = workout.sortedEntries.filter { $0 !== added }
+                    if let i = l.firstIndex(where: { $0 === e }) { l.insert(added, at: i + 1) } else { l.append(added) }
+                    for (n, x) in l.enumerated() { x.order = n }
+                    if e.superset == 0 || added.superset != e.superset { Store.toggleSuperset(e, with: added) }
+                }
+            }
+        }
+        .sheet(isPresented: $reordering) { ReorderSheet(workout: workout) }
         .sheet(item: $photo) { PhotoDetailSheet(log: $0) }
         .sheet(item: $folder) { PhotoFolderSheet(folder: $0) }
         .fullScreenCover(item: $playing) { v in VideoPlayer(player: AVPlayer(url: v.url)).ignoresSafeArea().overlay(alignment: .topLeading) {
@@ -500,7 +562,12 @@ struct WorkoutSummary: View {
             ToolbarItem(placement: .primaryAction) {
                 Button(role: .destructive) { deleting = workout } label: { Image(systemName: "trash") }.accessibilityLabel("Delete workout")
             }
-            ToolbarItem(placement: .secondaryAction) { EditButton() }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { hideKeyboard(); try? ctx.save(); dismiss() }.bold()
+            }
+            ToolbarItem(placement: .secondaryAction) {
+                Button { reordering = true } label: { Label("Reorder exercises", systemImage: "arrow.up.arrow.down") }
+            }
         }
         .deleteWorkoutDialog($deleting) { w in dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { Store.deleteWorkout(w, ctx) } }
     }
@@ -634,12 +701,14 @@ struct Sparkline: View {
 struct PastSetRow: View {
     @Bindable var set: SetLog
     let number: Int
+    var bodyweight = false
     var onPlay: () -> Void = {}
     var body: some View {
         HStack(spacing: 8) {
             Text(set.kind == SetKind.regular.rawValue ? "Set \(number)" : SetKind(rawValue: set.kind)?.title ?? set.kind)
             Spacer()
-            TextField("lbs", value: $set.weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 64)
+            if bodyweight { Text(set.weight > 0 ? "BW +" : "BW").font(.caption).foregroundStyle(.secondary) }
+            TextField(bodyweight ? "+0" : "lbs", value: $set.weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 64)
             Text("×").foregroundStyle(.secondary)
             TextField("reps", value: $set.reps, format: .number).keyboardType(.numberPad).frame(width: 40)
             Text("RIR \(set.rir)").font(.caption).foregroundStyle(.secondary)
@@ -648,6 +717,8 @@ struct PastSetRow: View {
             }
         }
         .monospacedDigit()
+        .contentShape(Rectangle())
+        .onTapGesture { hideKeyboard() }   // tap beside the numbers to close the keyboard
     }
 }
 

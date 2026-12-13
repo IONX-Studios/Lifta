@@ -80,9 +80,11 @@ final class RepCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
 }
 
 struct RepCamView: View {
-    let who: String
+    /// A partner's name, or nil when you're counting your own reps (phone propped up facing you).
+    let who: String?
     let exercise: String
-    let set: PartnerSet
+    let weight: Double
+    var bodyweight = false
     let range: ClosedRange<Int>
     var onLog: (Int) -> Void
     @StateObject private var cam = RepCamera()
@@ -109,7 +111,7 @@ struct RepCamView: View {
                 HStack {
                     circleButton("xmark", "Close camera") { dismiss() }
                     Spacer()
-                    (Text("Counting \(who)").foregroundColor(.blue) + Text(" · \(exercise)"))
+                    (Text(who.map { "Counting \($0)" } ?? "Counting you").foregroundColor(.blue) + Text(" · \(exercise)"))
                         .font(.subheadline.bold()).lineLimit(1)
                         .padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.6), in: Capsule())
                     Spacer()
@@ -123,7 +125,8 @@ struct RepCamView: View {
                 Spacer()
                 VStack(spacing: 12) {
                     HStack {
-                        Text(cam.denied ? "Camera access is off. Turn it on in Settings › Lifta." : cam.joint.map { "\($0) tracked · full range" } ?? "Get their whole body in frame")
+                        Text(cam.denied ? "Camera access is off. Turn it on in Settings › Lifta." : cam.joint.map { "\($0) tracked · full range" }
+                             ?? (who == nil ? "Prop the phone up and step back so your whole body is in frame" : "Get their whole body in frame"))
                             .foregroundStyle(.secondary)
                         Spacer()
                         if cam.joint != nil { Text("Good lock").bold().foregroundStyle(.green) }
@@ -136,7 +139,7 @@ struct RepCamView: View {
                     }
                     .buttonStyle(.bordered).tint(.white)
                     Button { onLog(count); dismiss() } label: {
-                        Text("Log \(count) reps for \(who) · \(fmtWeight(set.weight)) lbs").font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+                        Text("Log \(count) reps" + (who.map { " for \($0)" } ?? "") + " · " + Bodyweight.label(weight, bodyweight: bodyweight) + (bodyweight && weight == 0 ? "" : " lbs")).font(.headline).frame(maxWidth: .infinity, minHeight: 40)
                     }
                     .buttonStyle(.borderedProminent).tint(.blue).controlSize(.large)
                 }
@@ -145,7 +148,7 @@ struct RepCamView: View {
             }
             .padding(.horizontal, 16)
         }
-        .onAppear { cam.start() }
+        .onAppear { if who == nil { cam.flip() }; cam.start() }  // your own reps: front camera, facing you
         .onDisappear { cam.stop() }
     }
 

@@ -530,3 +530,78 @@ final class ExerciseSearchTests: XCTestCase {
         XCTAssertTrue(ExerciseSearch.matches("Leg Extension", ""))
     }
 }
+
+final class Round4Tests: XCTestCase {
+    func testVoiceCommands() {
+        XCTAssertEqual(VoiceCommand.parse("set done"), .log(reps: nil, weight: nil))
+        XCTAssertEqual(VoiceCommand.parse("10 reps"), .log(reps: 10, weight: nil))
+        XCTAssertEqual(VoiceCommand.parse("ten reps"), .log(reps: 10, weight: nil))
+        XCTAssertEqual(VoiceCommand.parse("8 at 185"), .log(reps: 8, weight: 185))
+        XCTAssertEqual(VoiceCommand.parse("eight reps at one eighty five"), .log(reps: 8, weight: 185))
+        XCTAssertEqual(VoiceCommand.parse("two twenty five for 5"), .log(reps: 5, weight: 225))
+        XCTAssertEqual(VoiceCommand.parse("6 reps for 135"), .log(reps: 6, weight: 135))
+        XCTAssertEqual(VoiceCommand.parse("twelve reps with twenty five"), .log(reps: 12, weight: 25))
+        XCTAssertEqual(VoiceCommand.parse("skip rest"), .skipRest)
+        XCTAssertEqual(VoiceCommand.parse("add a set"), .addSet)
+        XCTAssertEqual(VoiceCommand.parse("undo"), .undo)
+        XCTAssertNil(VoiceCommand.parse("what's up man"))
+    }
+
+    func testLiftingSince() {
+        let cal = Calendar.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 13))!
+        let start = LiftingSince.start(month: 8, year: 2023, firstWorkout: cal.date(from: DateComponents(year: 2025, month: 10, day: 1)), now: now)!
+        XCTAssertEqual(LiftingSince.text(from: start, to: now), "3 yr 4 mo")
+        // A first workout before your guess wins.
+        let early = cal.date(from: DateComponents(year: 2022, month: 1, day: 1))!
+        XCTAssertEqual(LiftingSince.start(month: 8, year: 2023, firstWorkout: early, now: now), early)
+        XCTAssertNil(LiftingSince.start(month: 0, year: 0, firstWorkout: nil, now: now))
+        XCTAssertEqual(LiftingSince.text(from: now.addingTimeInterval(-3 * 86_400), to: now), "3 days")
+    }
+
+    func testBodyweight() {
+        XCTAssertTrue(Bodyweight.check("Pull-up", equipment: "Pull-up bar"))
+        XCTAssertTrue(Bodyweight.check("Plank", equipment: ""))
+        XCTAssertFalse(Bodyweight.check("Barbell Bench Press", equipment: "Barbell"))
+        XCTAssertEqual(Bodyweight.label(0, bodyweight: true), "BW")
+        XCTAssertEqual(Bodyweight.label(25, bodyweight: true), "BW + 25")
+        XCTAssertEqual(Bodyweight.label(185, bodyweight: false), "185")
+    }
+
+    func testPoseCoach() {
+        func read(_ pts: [String: [Double]], label: String = "front-other") -> PoseRead {
+            PoseRead(label: label, tags: [], flex: 0.5, quality: 0.9, framing: 0.9, rejected: nil, points: pts)
+        }
+        // Front double biceps with elbows hanging low → raise them.
+        let low = read(["left_shoulder_1_joint": [0.4, 0.7], "right_shoulder_1_joint": [0.6, 0.7], "left_upLeg_joint": [0.45, 0.4],
+                        "right_upLeg_joint": [0.55, 0.4], "left_forearm_joint": [0.3, 0.55], "right_forearm_joint": [0.7, 0.55],
+                        "left_hand_joint": [0.3, 0.75], "right_hand_joint": [0.7, 0.75], "head_joint": [0.5, 0.82]])
+        XCTAssertEqual(PoseCoach.fix(target: "front-double", read: low), "Raise your elbows up to shoulder height")
+        let good = read(["left_shoulder_1_joint": [0.4, 0.7], "right_shoulder_1_joint": [0.6, 0.7], "left_upLeg_joint": [0.45, 0.4],
+                         "right_upLeg_joint": [0.55, 0.4], "left_forearm_joint": [0.25, 0.7], "right_forearm_joint": [0.75, 0.7],
+                         "left_hand_joint": [0.27, 0.85], "right_hand_joint": [0.73, 0.85], "head_joint": [0.5, 0.82]], label: "front-double")
+        XCTAssertNil(PoseCoach.fix(target: "front-double", read: good))
+        XCTAssertNotNil(PoseCoach.fix(target: "front", read: nil))
+    }
+
+    func testQuickAdd() {
+        let lib = [("Cable Fly", "Chest"), ("Pec Deck", "Chest"), ("Leg Press", "Quads"), ("Barbell Bench Press", "Chest")]
+        let out = QuickAdd.suggest(workoutMuscles: ["Chest"], inWorkout: ["Barbell Bench Press"], liked: ["Pec Deck"],
+                                   recent: ["Leg Press", "Cable Fly"], library: lib.map { (name: $0.0, muscle: $0.1) })
+        XCTAssertEqual(out.first, "Cable Fly")   // recent and same muscle
+        XCTAssertFalse(out.contains("Barbell Bench Press"))
+        XCTAssertTrue(out.contains("Leg Press"))
+    }
+
+    @MainActor func testBodyMap() {
+        XCTAssertNotNil(BodyShapes.paths[.front]?["chest"])
+        XCTAssertNotNil(BodyShapes.paths[.back]?["hamstring"])
+        XCTAssertEqual(MuscleMap.side(for: ["Hamstrings", "Glutes"]), .back)
+        XCTAssertEqual(MuscleMap.side(for: ["Chest"]), .front)
+        XCTAssertEqual(MuscleMap.heat(["Core": 0.5])["abs"], 0.5)
+        XCTAssertEqual(MuscleMap.muscle(for: "quadriceps"), "Quads")
+        XCTAssertNotNil(ExerciseMedia.of("Romanian Deadlift"))
+        let p = BodyShapes.parse("M 0 0 L 10 0 Q 10 10 0 10 C 0 5 0 5 0 0 Z")
+        XCTAssertEqual(p.boundingRect.width, 10, accuracy: 0.01)
+    }
+}

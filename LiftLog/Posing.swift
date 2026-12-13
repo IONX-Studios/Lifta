@@ -2,9 +2,16 @@ import AVFoundation
 import SwiftUI
 
 /// Records video for a guided posing session.
-final class VideoRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate {
+final class VideoRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     private let output = AVCaptureMovieFileOutput()
+    /// Frames for the live posing coach (alongside the recording).
+    private let frames = AVCaptureVideoDataOutput()
+    private let visionQueue = DispatchQueue(label: "liftlog.recorder.vision")
+    private var frameCount = 0
+    private var frontOnQueue = true
+    /// The latest body read from the camera, a few times a second.
+    @Published var live: PoseRead?
     private let queue = DispatchQueue(label: "liftlog.recorder")
     @Published var front = true
     @Published var denied = false
@@ -25,7 +32,8 @@ final class VideoRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecord
 
     func flip() {
         front.toggle()
-        queue.async { self.configure() }
+        let f = front
+        queue.async { self.frontOnQueue = f; self.configure() }
     }
 
     func stop() { queue.async { if self.session.isRunning { self.session.stopRunning() } } }
@@ -35,7 +43,7 @@ final class VideoRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecord
         defer { session.commitConfiguration() }
         session.sessionPreset = .high
         for i in session.inputs { session.removeInput(i) }
-        guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: front ? .front : .back),
+        guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: frontOnQueue ? .front : .back),
               let input = try? AVCaptureDeviceInput(device: dev), session.canAddInput(input) else {
             print("VideoRecorder: no camera")
             return
@@ -44,7 +52,13 @@ final class VideoRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecord
         if !session.outputs.contains(output), session.canAddOutput(output) { session.addOutput(output) }
         if let c = output.connection(with: .video) {
             if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
-            if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = front }
+            if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = frontOnQueue }
+        }
+        // Live coaching frames; if this device can't record and analyse at once, recording still works without cues.
+        if !session.outputs.contains(frames) {
+            frames.alwaysDiscardsLateVideoFrames = true
+            frames.setSampleBufferDelegate(self, queue: visionQueue)
+            if session.canAddOutput(frames) { session.addOutput(frames) } else { print("VideoRecorder: no live frames on this device") }
         }
     }
 
@@ -54,6 +68,13 @@ final class VideoRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecord
     }
 
     func finish() { queue.async { if self.output.isRecording { self.output.stopRecording() } } }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        frameCount += 1
+        guard frameCount % 8 == 0, let px = CMSampleBufferGetImageBuffer(buffer) else { return }   // ~4 reads a second
+        let read = PoseEngine.read(px, orientation: frontOnQueue ? .leftMirrored : .right)
+        DispatchQueue.main.async { self.live = read }
+    }
 
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
         DispatchQueue.main.async { self.startedAt = .now }
@@ -81,6 +102,9 @@ struct PoseSessionView: View {
     @State private var task: Task<Void, Never>?
     @State private var voice = true
     @State private var speaker = AVSpeechSynthesizer()
+    /// What to fix right now for the pose on screen (nil = looks right).
+    @State private var fix: String?
+    @State private var lastSpoken = Date.distantPast
     private let setup = 4, hold = 4
 
     var body: some View {
@@ -108,6 +132,11 @@ struct PoseSessionView: View {
                 if running {
                     Text(count > 0 ? "\(count)" : "").font(.system(size: 96, weight: .heavy).monospacedDigit()).shadow(radius: 12)
                     Text(stage).font(.title2.bold()).shadow(radius: 6)
+                }
+                if poses.indices.contains(index), rec.live != nil || running {
+                    Label(fix ?? "Looks good, hold it", systemImage: fix == nil ? "checkmark.circle.fill" : "arrow.up.circle.fill")
+                        .font(.headline).foregroundStyle(fix == nil ? Color.green : Color.yellow)
+                        .padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.6), in: Capsule())
                 }
                 HStack(spacing: 6) {
                     ForEach(poses.indices, id: \.self) { i in
@@ -139,6 +168,16 @@ struct PoseSessionView: View {
             }
         }
         .onDisappear { task?.cancel(); rec.finish(); rec.stop() }
+        .onChange(of: rec.live) { _, read in
+            guard poses.indices.contains(index) else { fix = nil; return }
+            let f = PoseCoach.fix(target: poses[index].id, read: read)
+            fix = f
+            // Speak a correction at most every 3 s, and only while you're getting set or holding.
+            if running, let f, Date.now.timeIntervalSince(lastSpoken) > 3, !speaker.isSpeaking {
+                lastSpoken = .now
+                say(f)
+            }
+        }
     }
 
     private func card(_ p: PhysiquePose) -> some View {

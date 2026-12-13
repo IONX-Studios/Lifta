@@ -217,7 +217,7 @@ enum TabBarLook {
         nav.configureWithOpaqueBackground()
         nav.backgroundColor = UIColor(theme.background)
         nav.shadowColor = .clear
-        let text = UIColor(theme.isLight ? Color.black : Color.white)
+        let text = UIColor(theme.text)
         nav.titleTextAttributes = [.foregroundColor: text]
         nav.largeTitleTextAttributes = [.foregroundColor: text]
         UINavigationBar.appearance().standardAppearance = nav

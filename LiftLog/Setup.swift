@@ -1,9 +1,9 @@
 import SwiftData
 import SwiftUI
 
-/// First run: goal → body → starting photos → gym → summary. Everything but the goal is skippable.
+/// First run: style → goal → body → starting photos → gym → summary. Everything but the goal is skippable.
 struct OnboardingView: View {
-    enum Step: Int, CaseIterable { case goal, body, photos, gym, done }
+    enum Step: Int, CaseIterable { case style, goal, body, photos, gym, done }
 
     @Environment(\.modelContext) private var ctx
     @Query private var gyms: [Gym]
@@ -16,8 +16,11 @@ struct OnboardingView: View {
     @AppStorage(Prefs.gym) private var gymName = ""
     @AppStorage(Prefs.sex) private var sexRaw = Sex.male.rawValue
     @AppStorage(Prefs.birthYear) private var birthYear = 0
+    @AppStorage(Prefs.experience) private var experience = ""
+    @AppStorage(Prefs.startMonth) private var startMonth = 0
+    @AppStorage(Prefs.startYear) private var startYear = 0
     @State private var age: Int?
-    @State private var step = Step.goal
+    @State private var step = Step.style
     @State private var weight: Double?
     @State private var goalW: Double?
     @State private var fat: Double?
@@ -45,7 +48,7 @@ struct OnboardingView: View {
                 Button(action: next) { Text(cta).font(.headline).frame(maxWidth: .infinity, minHeight: 34) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                 HStack {
-                    if step != .goal { Button("Back") { step = Step(rawValue: step.rawValue - 1) ?? .goal } }
+                    if step != .style { Button("Back") { step = Step(rawValue: step.rawValue - 1) ?? .style } }
                     Spacer()
                     if step != .done { Button("Skip setup") { finish() }.foregroundStyle(.secondary) }
                 }
@@ -67,6 +70,7 @@ struct OnboardingView: View {
 
     private var title: String {
         switch step {
+        case .style: return "How do you want to use Lifta?"
         case .goal: return "What are you training for?"
         case .body: return "Your starting point"
         case .photos: return "Starting photos"
@@ -77,6 +81,7 @@ struct OnboardingView: View {
 
     private var subtitle: String {
         switch step {
+        case .style: return "Both get everything. This only changes how much Lifta explains."
         case .goal: return "This sets your rep ranges, rest times and suggested plans. Change it any time."
         case .body: return "Used for your weight trend and progress summary. It stays on this iPhone."
         case .photos: return "Optional, but they make the best before and after. Only you can see them."
@@ -95,6 +100,17 @@ struct OnboardingView: View {
 
     @ViewBuilder private var content: some View {
         switch step {
+        case .style:
+            VStack(alignment: .leading, spacing: 10) {
+                styleCard("pro", "I know my lifts", "Fast logging, your own plans and exercises. No hand-holding.", "bolt.fill")
+                styleCard("new", "I'm new to this", "Lifta picks a plan, shows how to do every move, and tells you what weight to try next.", "graduationcap.fill")
+                Text("When did you start lifting?").font(.headline).padding(.top, 10)
+                Text("A rough guess is fine. Lifta adds it to your time in the app so you see your real training age.").font(.subheadline).foregroundStyle(.secondary)
+                VStack(spacing: 0) { StartedLiftingPicker(month: $startMonth, year: $startYear) }
+                    .pickerStyle(.menu).padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
+                Text("Look").font(.headline).padding(.top, 10)
+                ThemePicker()
+            }
         case .goal:
             VStack(spacing: 10) {
                 ForEach(Goal.allCases) { g in
@@ -234,5 +250,24 @@ struct OnboardingView: View {
         }
         try? ctx.save()
         onboarded = true
+    }
+
+    private func styleCard(_ id: String, _ title: String, _ blurb: String, _ icon: String) -> some View {
+        Button { experience = id } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.title2).foregroundStyle(Color.accent)
+                    .frame(width: 48, height: 48).background(Color.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).foregroundStyle(.primary)
+                    Text(blurb).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(experience == id ? Color.accent : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(experience == id ? .isSelected : [])
     }
 }

@@ -31,9 +31,9 @@ struct BodySnapshot {
         age = by > 0 ? Calendar.current.component(.year, from: .now) - by : nil
         height = BodyMath.inches(d.string(forKey: Prefs.height) ?? "")
         weight = logs.filter { $0.weight != nil }.max { $0.date < $1.date }?.weight
-        let typed = d.double(forKey: Prefs.trainingYears)
         let first = workouts.filter { $0.end != nil }.map(\.start).min()
-        years = typed > 0 ? typed : first.map { max(Date.now.timeIntervalSince($0) / (365.25 * 86_400), 0.1) } ?? 0.5
+        years = LiftingSince.start(month: d.integer(forKey: Prefs.startMonth), year: d.integer(forKey: Prefs.startYear),
+                                   firstWorkout: first, legacyYears: d.double(forKey: Prefs.trainingYears)).map { LiftingSince.years(from: $0) } ?? 0.5
         func latest(_ n: String) -> Double? { measures.filter { $0.name == n }.max { $0.date < $1.date }?.value }
         if let h = height, let neck = latest("Neck"), let waist = latest("Waist") {
             tape = BodyMath.navy(sex: sex, height: h, neck: neck, waist: waist, hips: latest("Hips"))
@@ -235,6 +235,8 @@ struct BodyStatsSheet: View {
     @AppStorage(Prefs.height) private var height = ""
     @AppStorage(Prefs.profileName) private var name = ""
     @AppStorage(Prefs.trainingYears) private var trainingYears = 0.0
+    @AppStorage(Prefs.startMonth) private var startMonth = 0
+    @AppStorage(Prefs.startYear) private var startYear = 0
     @AppStorage(Prefs.bodyFat) private var bodyFat = 0.0
     @AppStorage(Prefs.photoBF) private var photoBF = 0.0
     @State private var age: Int?
@@ -258,15 +260,11 @@ struct BodyStatsSheet: View {
                         TextField("—", value: $weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
                         Text("lbs").foregroundStyle(.secondary)
                     }
-                    HStack {
-                        Text("Lifting for"); Spacer()
-                        TextField("auto", value: Binding(get: { trainingYears > 0 ? trainingYears : nil }, set: { trainingYears = $0 ?? 0 }), format: .number)
-                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
-                        Text("years").foregroundStyle(.secondary)
-                    }
+                    StartedLiftingPicker(month: $startMonth, year: $startYear)
+                        .onChange(of: startYear) { if startYear > 0 { trainingYears = 0 } }
                 } header: { Text("You") } footer: {
                     let h = BodyMath.inches(height).map { "Height reads as \(fmtWeight(($0 * 10).rounded() / 10)) in. " } ?? "Height like 5'10\" or 178 cm. "
-                    Text(h + "Leave Lifting for empty to count from your first Lifta workout.")
+                    Text(h + "Started lifting: a rough month and year is fine. Leave it on Not sure to count from your first Lifta workout.")
                 }
                 Section {
                     NavigationLink { TapeGuideView(sex: Sex(rawValue: sexRaw) ?? .male) } label: { Label("How to measure, and what to use", systemImage: "ruler") }
@@ -443,5 +441,24 @@ struct TapeFigure: View {
             gc.stroke(p, with: .color(Color.accent), style: StrokeStyle(lineWidth: 2.5 * s, lineCap: .round))
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// "When did you start lifting?" as a rough month and year.
+struct StartedLiftingPicker: View {
+    @Binding var month: Int
+    @Binding var year: Int
+    var body: some View {
+        let now = Calendar.current.component(.year, from: .now)
+        Picker("Started lifting", selection: $year) {
+            Text("Not sure").tag(0)
+            ForEach((1960...now).reversed(), id: \.self) { Text(String($0)).tag($0) }
+        }
+        if year > 0 {
+            Picker("Month (rough)", selection: $month) {
+                Text("Don't know").tag(0)
+                ForEach(1...12, id: \.self) { Text(Calendar.current.monthSymbols[$0 - 1]).tag($0) }
+            }
+        }
     }
 }

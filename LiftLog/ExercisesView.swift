@@ -105,12 +105,15 @@ struct ExercisePicker: View {
                         Section(m) {
                             ForEach(xs) { ex in
                                 Button { onPick(ex); dismiss() } label: {
-                                    VStack(alignment: .leading) {
-                                        HStack(spacing: 4) {
-                                            if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(Color.accent) }
-                                            Text(ex.name).foregroundStyle(.primary)
+                                    HStack(spacing: 10) {
+                                        MiniBody(muscle: ex.muscle, pattern: ex.pattern, size: 34)
+                                        VStack(alignment: .leading) {
+                                            HStack(spacing: 4) {
+                                                if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(Color.accent) }
+                                                Text(ex.name).foregroundStyle(.primary)
+                                            }
+                                            Text(ex.equipment.isEmpty ? "Bodyweight" : ex.equipment).font(.caption).foregroundStyle(.secondary)
                                         }
-                                        Text(ex.equipment).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }
@@ -181,14 +184,26 @@ struct HowToView: View {
         let text = HowTo.text[exercise.pattern] ?? HowTo.text["curl"]!
         List {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    MuscleTag(muscle: exercise.muscle)
-                    Figure(pattern: exercise.pattern).frame(height: 200)
+                ExerciseMediaView(exercise: exercise)
+                HStack(spacing: 12) {
+                    BodyFigure(side: MuscleMap.side(for: [exercise.muscle]),
+                               heat: MuscleMap.heat(Dictionary(uniqueKeysWithValues: MuscleMap.helpers(muscle: exercise.muscle, pattern: exercise.pattern).map { ($0, 0.3) }))
+                                .merging(MuscleMap.heat([exercise.muscle: 1])) { _, b in b })
+                        .frame(width: 70, height: 120)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Works").font(.caption.bold()).foregroundStyle(.secondary)
+                        MuscleTag(muscle: exercise.muscle)
+                        let helpers = MuscleMap.helpers(muscle: exercise.muscle, pattern: exercise.pattern)
+                        if !helpers.isEmpty { Text("Helpers: " + helpers.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
+                    }
                 }
                 if let onSwap {
                     Button(action: onSwap) { Label("Swap for a different exercise", systemImage: "arrow.left.arrow.right") }
                 }
             }
+            Section {
+                TextField("Seat height, grip, tempo (3-1-1)…", text: $exercise.note, axis: .vertical)
+            } header: { Text("Your note") } footer: { Text("Shows while you log this exercise.") }
             if let tip = HowTo.setup[exercise.name] ?? Seed.howTo[exercise.name] {
                 Section("Set up") { Label(tip, systemImage: "slider.horizontal.3").foregroundStyle(.primary) }
             }

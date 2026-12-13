@@ -32,13 +32,22 @@ struct WorkoutView: View {
     @State private var supersetting = false
     @State private var partnerFocus = false
     @State private var counting: WorkoutExercise?
+    @State private var countingMe: WorkoutExercise?
+    @State private var reordering = false
     @State private var link = DuoLink.shared
+    @State private var voice = VoiceLog.shared
+    /// The set the last voice command logged, for "undo".
+    @State private var voiceSet: SetLog?
     @Query private var partners: [Partner]
+    @Query(sort: \Exercise.name) private var exercises: [Exercise]
+    @Query(filter: #Predicate<Workout> { $0.end != nil }, sort: \Workout.start, order: .reverse) private var finished: [Workout]
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
     /// Partner logged on this phone.
     private var partner: Partner? { partners.first { $0.uid == workout.partnerUID } }
     private var isDuo: Bool { partner != nil || link.connected != nil }
+    private var lib: [String: Exercise] { Dictionary(exercises.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a }) }
+    private func isBW(_ e: WorkoutExercise) -> Bool { Bodyweight.check(e.exerciseName, equipment: e.equipment) }
 
     var body: some View {
         List {
@@ -53,12 +62,20 @@ struct WorkoutView: View {
                     Label("Deload week: lighter weights, fewer sets.", systemImage: "leaf").font(.subheadline).foregroundStyle(.green)
                 }
                 if isDuo { personCards.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+                if voice.on || voice.problem != nil {
+                    Label(voice.problem ?? (voice.heard.isEmpty ? "Listening: say \"set done\", \"10 reps\" or \"8 at 185\"" : "Heard \"\(voice.heard)\""),
+                          systemImage: voice.problem == nil ? "waveform" : "mic.slash")
+                        .font(.caption).foregroundStyle(voice.problem == nil ? Color.green : Color.orange).lineLimit(2)
+                }
             }
             if overview { overviewSections } else { fullSections }
             Section {
                 HStack(spacing: 8) {
                     Button { supersetting = true } label: { Text("+ Superset").bold().frame(maxWidth: .infinity, minHeight: 36) }
                         .disabled(workout.entries.isEmpty)
+                    if partner == nil, let e = workout.currentEntry, e.currentSet != nil {
+                        Button { countingMe = e } label: { Label("Count my reps", systemImage: "camera.viewfinder").bold().lineLimit(1).frame(maxWidth: .infinity, minHeight: 36) }
+                    }
                     if let p = partner, let e = workout.partnerEntry {
                         Button { counting = e } label: { Text("Count \(p.name)'s reps").bold().lineLimit(1).frame(maxWidth: .infinity, minHeight: 36) }
                     }
@@ -66,6 +83,7 @@ struct WorkoutView: View {
                 .buttonStyle(.bordered).tint(.white)
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             }
+            quickAdd
             Section {
                 Menu {
                     ForEach(Array(Set(workout.entries.map(\.muscle))).sorted(), id: \.self) { m in
@@ -87,6 +105,16 @@ struct WorkoutView: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button { gymSheet = true } label: { Label(workout.gymName, systemImage: "mappin.and.ellipse") }
                     .labelStyle(.titleAndIcon).font(.footnote.weight(.semibold))
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { voice.toggle() } label: { Image(systemName: voice.on ? "mic.fill" : "mic") }
+                    .tint(voice.on ? .green : nil)
+                    .accessibilityLabel(voice.on ? "Stop voice logging" : "Log by voice")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { reordering = true } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .disabled(workout.entries.count < 2)
+                    .accessibilityLabel("Reorder exercises")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { partnerSheet = true } label: { Image(systemName: isDuo ? "person.2.fill" : "person.2") }
@@ -134,12 +162,23 @@ struct WorkoutView: View {
         .fullScreenCover(isPresented: $partnerFocus) { if let p = partner { PartnerFocusView(workout: workout, partner: p) } }
         .fullScreenCover(item: $counting) { e in
             if let p = partner, let s = e.partnerCurrent {
-                RepCamView(who: p.name, exercise: e.exerciseName, set: s, range: goal.reps(compound: e.isCompound)) { n in
+                RepCamView(who: p.name, exercise: e.exerciseName, weight: s.weight, bodyweight: isBW(e), range: goal.reps(compound: e.isCompound)) { n in
                     s.reps = n
                     Duo.toggle(s, in: e, workout: workout, ctx)
                 }
             }
         }
+        .fullScreenCover(item: $countingMe) { e in
+            if let s = e.currentSet {
+                RepCamView(who: nil, exercise: e.exerciseName, weight: s.weight, bodyweight: isBW(e), range: goal.reps(compound: e.isCompound)) { n in
+                    s.reps = n
+                    log(s, e)
+                }
+            }
+        }
+        .sheet(isPresented: $reordering) { ReorderSheet(workout: workout) }
+        .onAppear { voice.onCommand = { voiceCommand($0) } }
+        .onDisappear { if workout.end != nil { voice.stop() } }
         .onChange(of: gymName) { _, new in workout.gymName = new }
         .onChange(of: myStatus, initial: true) { _, st in link.send(st) }
         .onChange(of: link.connected) { if link.connected != nil { workout.duo = true; link.send(myStatus) } }
@@ -290,7 +329,7 @@ struct WorkoutView: View {
     private func overviewRow(_ e: WorkoutExercise, now: Bool) -> some View {
         let logged = e.sets.filter(\.done).count
         var sub: String = e.isComplete ? "\(logged) sets · completed"
-            : e.currentSet.map { s in "\(now ? "Now · " : "")set \(logged + 1) of \(e.sets.filter { !$0.skipped }.count) · \(fmtWeight(s.weight)) × \(s.reps)" } ?? ""
+            : e.currentSet.map { s in "\(now ? "Now · " : "")set \(logged + 1) of \(e.sets.filter { !$0.skipped }.count) · \(Bodyweight.label(s.weight, bodyweight: isBW(e))) × \(s.reps)" } ?? ""
         if let p = partner, !e.isComplete, let ps = e.partnerCurrent ?? e.sortedPartnerSets.last {
             let mine = (e.currentSet ?? e.sortedSets.last).map { "\(fmtWeight($0.weight)) × \($0.reps)" } ?? "—"
             sub = "\(now ? "Now · " : "")You \(mine) · \(p.name) \(fmtWeight(ps.weight)) × \(ps.reps)"
@@ -299,8 +338,10 @@ struct WorkoutView: View {
         let group = Store.partners(e)
         let restsAfter = group.allSatisfy { $0.order < e.order }
         return HStack(spacing: 10) {
-            if let tag { Text(tag).font(.footnote.weight(.heavy)).foregroundStyle(.orange).frame(width: 26, alignment: .leading) }
-            else { Circle().fill(Color.muscle(e.muscle)).frame(width: 9, height: 9) }
+            MiniBody(muscle: e.muscle, pattern: lib[e.exerciseName]?.pattern ?? "", size: 38)
+                .overlay(alignment: .bottomTrailing) {
+                    if let tag { Text(tag).font(.system(size: 9, weight: .heavy)).foregroundStyle(.white).padding(.horizontal, 3).background(.orange, in: Capsule()).offset(x: 4, y: 2) }
+                }
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.exerciseName).font(now ? .headline : .body).foregroundStyle(.primary)
                 Text(sub).font(.caption).foregroundStyle(now ? Color.accent : Color.secondary)
@@ -360,7 +401,7 @@ struct WorkoutView: View {
                     }
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     ForEach(Array(e.sortedSets.enumerated()), id: \.element.id) { i, s in
-                        SetRow(set: s, number: i + 1,
+                        SetRow(set: s, number: i + 1, bodyweight: isBW(e),
                                onLog: { log(s, e) },
                                onAddBelow: { Store.addSet(after: s, in: e, ctx) },
                                onDelete: { Store.delete(s, ctx) })
@@ -406,6 +447,9 @@ struct WorkoutView: View {
                 }
                 .accessibilityLabel("Exercise options")
             }
+            if let note = lib[e.exerciseName]?.note, !note.isEmpty {
+                Label(note, systemImage: "note.text").font(.caption).foregroundStyle(.secondary)
+            }
             if !e.hint.isEmpty, !e.isComplete {
                 Label(e.hint, systemImage: "arrow.up").font(.caption).foregroundStyle(Color.accent)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -432,6 +476,99 @@ struct WorkoutView: View {
     private func show(_ text: String) {
         withAnimation { toast = text }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { withAnimation { if toast == text { toast = nil } } }
+    }
+
+    // MARK: Voice
+
+    private func voiceCommand(_ c: VoiceCommand) {
+        switch c {
+        case .log(let reps, let weight):
+            guard let e = workout.currentEntry, let s = e.currentSet else { voice.say("All sets are already in"); return }
+            if let reps { s.reps = reps }
+            if let weight { s.weight = weight }
+            log(s, e)
+            voiceSet = s
+            let what = "\(e.exerciseName), \(s.reps) by \(Bodyweight.label(s.weight, bodyweight: isBW(e)).replacingOccurrences(of: "BW", with: "body weight"))"
+            voice.say("Logged. \(what)")
+            show("🎙 Logged \(e.exerciseName) · \(Bodyweight.label(s.weight, bodyweight: isBW(e))) × \(s.reps). Say \"undo\" to take it back.")
+        case .skipRest:
+            timer.stop(); voice.say("Rest ended")
+        case .addSet:
+            guard let e = workout.currentEntry ?? workout.sortedEntries.last else { return }
+            Store.addSet(after: nil, in: e, ctx); voice.say("Set added to \(e.exerciseName)")
+        case .undo:
+            guard let s = voiceSet, !s.isDeleted, s.done, let e = s.entry else { voice.say("Can't take that back"); return }
+            _ = Store.toggle(s, in: e, workout: workout, timer: timer, ctx)
+            voiceSet = nil
+            voice.say("Undone")
+            show("Took back that set")
+        }
+    }
+
+    // MARK: Quick add
+
+    /// Likely next exercises (same muscles as today, then liked and recent), one tap to add.
+    @ViewBuilder private var quickAdd: some View {
+        let have = Set(workout.entries.map(\.exerciseName))
+        let gym = gyms.current(gymName)
+        let recent = finished.prefix(8).flatMap { $0.sortedEntries.map(\.exerciseName) }
+        let names = QuickAdd.suggest(workoutMuscles: workout.entries.map(\.muscle), inWorkout: have,
+                                     liked: exercises.filter(\.liked).map(\.name), recent: recent,
+                                     library: exercises.filter { gym?.has($0.equipment) ?? true }.map { ($0.name, $0.muscle) })
+        if !names.isEmpty {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(names, id: \.self) { n in
+                            Button {
+                                if let ex = lib[n] { Store.add(ex, to: workout, gym: gym, goal: goal, ctx); show("Added \(n)") }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    MiniBody(muscle: lib[n]?.muscle ?? "", pattern: lib[n]?.pattern ?? "", size: 26)
+                                    Text(n).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    Image(systemName: "plus").font(.caption.bold()).foregroundStyle(Color.accent)
+                                }
+                                .padding(.leading, 4).padding(.trailing, 10).padding(.vertical, 4)
+                                .background(Color.chip, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+            } header: { Text("Quick add") }
+        }
+    }
+}
+
+/// Drag exercises into a new order. Used by live and past workouts.
+struct ReorderSheet: View {
+    let workout: Workout
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Exercise.name) private var exercises: [Exercise]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(workout.sortedEntries) { e in
+                    HStack(spacing: 10) {
+                        MiniBody(muscle: e.muscle, pattern: exercises.first { $0.name == e.exerciseName }?.pattern ?? "", size: 32)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(e.exerciseName)
+                            if e.superset != 0 { Text("Superset \(SupersetPill.letter(e.superset))").font(.caption2.bold()).foregroundStyle(.orange) }
+                        }
+                        Spacer()
+                        if e.isComplete { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    }
+                }
+                .onMove { Store.move(workout, from: $0, to: $1) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Reorder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -483,9 +620,11 @@ struct WeakSideMenu: View {
 struct SetRow: View {
     @Bindable var set: SetLog
     let number: Int
+    var bodyweight = false
     var onLog: () -> Void
     var onAddBelow: () -> Void
     var onDelete: () -> Void
+    @State private var addingWeight = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -504,7 +643,14 @@ struct SetRow: View {
                     .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
             }
             Text(set.prevText).font(.footnote.monospacedDigit()).foregroundStyle(.tertiary).frame(maxWidth: .infinity)
-            TextField("lbs", value: $set.weight, format: .number).keyboardType(.decimalPad).cell(64)
+            if bodyweight && set.weight == 0 && !addingWeight {
+                // Bodyweight: no weight to type. Tap to add load (weighted pull-ups, dips…).
+                Button { addingWeight = true } label: { Text("BW +").font(.footnote.weight(.semibold)).frame(width: 64, height: 30) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Bodyweight. Add weight")
+            } else {
+                TextField(bodyweight ? "+lbs" : "lbs", value: $set.weight, format: .number).keyboardType(.decimalPad).cell(64)
+            }
             TextField("reps", value: $set.reps, format: .number).keyboardType(.numberPad).cell(50)
             TextField("rir", value: $set.rir, format: .number).keyboardType(.numberPad).cell(40)
             Button(action: onLog) {
@@ -532,6 +678,8 @@ struct FocusView: View {
     @State private var form: WorkoutExercise?
     @State private var swapping: WorkoutExercise?
     @State private var toast: String?
+    @State private var countingMe: WorkoutExercise?
+    @AppStorage(Prefs.experience) private var experience = ""
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
     /// Exercises with sets left, plus the one on screen so its "done" card can show.
@@ -570,6 +718,12 @@ struct FocusView: View {
                 }
             }
             .sheet(item: $swapping) { e in SwapSheet(entry: e) }
+            .fullScreenCover(item: $countingMe) { e in
+                if let s = e.currentSet {
+                    RepCamView(who: nil, exercise: e.exerciseName, weight: s.weight, bodyweight: Bodyweight.check(e.exerciseName, equipment: e.equipment),
+                               range: goal.reps(compound: e.isCompound)) { n in s.reps = n; log(s, e) }
+                }
+            }
             .onAppear { currentUID = startUID ?? workout.currentEntry?.uid }
         }
     }
@@ -628,9 +782,19 @@ struct FocusView: View {
                 .card()
             }
 
-            if timer.isRunning { RestPanel(timer: timer, next: e.currentSet.map { "\(fmtWeight($0.weight)) lbs × \($0.reps) · RIR \($0.rir)" }) }
+            if experience == "new" {
+                Button { form = e } label: { Label("How to do it: demo and cues", systemImage: "play.rectangle.fill").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).tint(Color.accent)
+            }
+            if let note = Store.library(ctx)[e.exerciseName]?.note, !note.isEmpty {
+                Label(note, systemImage: "note.text").font(.subheadline).foregroundStyle(.secondary).card()
+            }
+            let bw = Bodyweight.check(e.exerciseName, equipment: e.equipment)
+            if timer.isRunning { RestPanel(timer: timer, next: e.currentSet.map { "\(Bodyweight.label($0.weight, bodyweight: bw))\(bw && $0.weight == 0 ? "" : " lbs") × \($0.reps) · RIR \($0.rir)" }) }
             else if let s = e.currentSet {
-                SetPanel(set: s, equipment: e.equipment, compound: e.isCompound, range: goal.reps(compound: e.isCompound)) { log(s, e) }
+                SetPanel(set: s, equipment: e.equipment, compound: e.isCompound, range: goal.reps(compound: e.isCompound), bodyweight: bw) { log(s, e) }
+                Button { countingMe = e } label: { Label("Count my reps with the camera", systemImage: "camera.viewfinder").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
             }
 
             if e.currentSet == nil {
@@ -727,14 +891,24 @@ struct SetPanel<S: LoggableSet>: View {
     let equipment: String
     let compound: Bool
     let range: ClosedRange<Int>
+    var bodyweight = false
     var onLog: () -> Void
     @FocusState private var typing: Bool
+    @State private var addingWeight = false
 
     var body: some View {
         let step = Progression.increment(equipment: equipment, compound: compound)
         VStack(spacing: 10) {
-            stepper(label: "lbs · last \(set.prevText)", minus: { set.weight = max(0, set.weight - step) }, plus: { set.weight += step }) {
-                TextField("0", value: $set.weight, format: .number).keyboardType(.decimalPad)
+            if bodyweight && set.weight == 0 && !addingWeight {
+                Button { addingWeight = true } label: {
+                    Label("Bodyweight · add weight (weighted)", systemImage: "plus.circle").frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonStyle(.bordered)
+                Text("Last: \(set.prevText)").font(.caption).foregroundStyle(.secondary)
+            } else {
+                stepper(label: (bodyweight ? "added lbs" : "lbs") + " · last \(set.prevText)", minus: { set.weight = max(0, set.weight - step) }, plus: { set.weight += step }) {
+                    TextField("0", value: $set.weight, format: .number).keyboardType(.decimalPad)
+                }
             }
             if Plates.equipment.contains(equipment), let p = Plates.perSide(set.weight), !p.isEmpty {
                 Text("Per side: " + p.map { fmtWeight($0) }.joined(separator: " + ")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)

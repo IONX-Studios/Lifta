@@ -117,6 +117,11 @@ struct RestBar: View {
 
 struct MuscleID: Identifiable { let id: String }
 
+/// Closes the keyboard wherever it is.
+@MainActor func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
 extension View {
     /// Number pads have no return key; add a Done button above the keyboard.
     func keyboardDone() -> some View {

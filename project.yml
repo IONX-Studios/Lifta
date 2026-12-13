@@ -32,6 +32,9 @@ targets:
         NSHealthUpdateUsageDescription: Save your workouts and weigh-ins to Apple Health.
         NSHealthShareUsageDescription: Read your body weight from Apple Health.
         NSSupportsLiveActivities: true
+        NSMicrophoneUsageDescription: Log sets by voice ("set done", "8 at 185") while voice logging is on.
+        NSSpeechRecognitionUsageDescription: Understand voice commands on this iPhone. Nothing you say leaves the phone.
+        UIBackgroundModes: [audio]
         NSLocalNetworkUsageDescription: Link with a training partner's phone nearby so you both see the same workout.
         NSBonjourServices: [_lifta-duo._tcp, _lifta-duo._udp]
     settings:

@@ -11,6 +11,7 @@ struct MeView: View {
     @AppStorage(Prefs.profileName) private var name = ""
     @AppStorage(Prefs.birthYear) private var birthYear = 0
     @AppStorage(Prefs.height) private var height = ""
+    @AppStorage(Prefs.experience) private var experience = "pro"
     @State private var showPro = false
     @State private var showSettings = false
     @State private var showProfile = false
@@ -55,7 +56,13 @@ struct MeView: View {
                 }
                 Section {
                     ThemePicker().listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-                } header: { Text("Theme") } footer: { Text("Changes the colors across the whole app.") }
+                } header: { Text("Theme") } footer: { Text("Auto follows your iPhone's light or dark mode. Tinted washes the app in your accent.") }
+                Section {
+                    Picker("Guidance", selection: $experience) {
+                        Text("Expert: just log").tag("pro")
+                        Text("New: show how-tos").tag("new")
+                    }
+                } footer: { Text("New shows a demo button on every exercise while you train.") }
                 Section("Lifta Pro") {
                     Button { showPro = true } label: {
                         HStack {

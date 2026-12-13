@@ -87,8 +87,17 @@ enum PoseEngine {
     }
 
     static func read(_ img: CGImage, orientation: CGImagePropertyOrientation = .up) -> PoseRead? {
+        read(VNImageRequestHandler(cgImage: img, orientation: orientation, options: [:]))
+    }
+
+    /// Live camera frames (posing coach).
+    static func read(_ px: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> PoseRead? {
+        read(VNImageRequestHandler(cvPixelBuffer: px, orientation: orientation, options: [:]))
+    }
+
+    private static func read(_ handler: VNImageRequestHandler) -> PoseRead? {
         let req = VNDetectHumanBodyPoseRequest()
-        do { try VNImageRequestHandler(cgImage: img, orientation: orientation, options: [:]).perform([req]) } catch {
+        do { try handler.perform([req]) } catch {
             print("PoseEngine: pose failed: \(error)")
             return nil
         }

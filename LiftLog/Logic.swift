@@ -139,6 +139,28 @@ enum Streak {
     }
 }
 
+/// How long you've been lifting: your own estimate of when you started (month + year), else your first Lifta workout.
+enum LiftingSince {
+    static func start(month: Int, year: Int, firstWorkout: Date?, legacyYears: Double = 0, now: Date = .now) -> Date? {
+        if year > 0, let d = Calendar.current.date(from: DateComponents(year: year, month: max(1, min(12, month == 0 ? 1 : month)), day: 1)) {
+            return min(d, firstWorkout ?? d)
+        }
+        if legacyYears > 0 { return now.addingTimeInterval(-legacyYears * 365.25 * 86_400) }
+        return firstWorkout
+    }
+
+    /// "3 yr 4 mo", "5 mo", "2 wk", "3 days".
+    static func text(from start: Date, to end: Date = .now) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: start, to: max(start, end))
+        let y = c.year ?? 0, m = c.month ?? 0, d = c.day ?? 0
+        if y > 0 { return m > 0 ? "\(y) yr \(m) mo" : "\(y) yr" }
+        if m > 0 { return "\(m) mo" }
+        return d >= 14 ? "\(d / 7) wk" : "\(d) day\(d == 1 ? "" : "s")"
+    }
+
+    static func years(from start: Date, to end: Date = .now) -> Double { max(0.1, end.timeIntervalSince(start) / (365.25 * 86_400)) }
+}
+
 enum TrainingAge: String, CaseIterable, Identifiable {
     case days, weeks, months, years
     var id: String { rawValue }
@@ -855,5 +877,165 @@ enum ExerciseSearch {
         if let full = shorthand[q], n.contains(full) { return true }
         // Word by word, so "db incline" finds Incline Dumbbell Press.
         return q.split(separator: " ").allSatisfy { w in n.contains(shorthand[String(w)] ?? String(w)) }
+    }
+}
+
+/// Bodyweight moves log reps only; any weight on the set is *added* load (weighted pull-up, dip belt…).
+enum Bodyweight {
+    static let equipment: Set<String> = ["Pull-up bar"]
+    /// Bodyweight moves by name (machines like Seated Calf Raise have no equipment listed but are loaded, so equipment "" isn't enough).
+    static let names: Set<String> = ["Bench Dip", "Inverted Row", "Incline Push-up", "Decline Push-up", "Assisted Dip",
+                                     "Band-Assisted Pull-up", "Glute Bridge", "Dips", "Push-up", "Captain's Chair Knee Raise",
+                                     "Decline Sit-up", "Copenhagen Plank", "Nordic Curl", "Wall Push-up", "Knee Push-up",
+                                     "Diamond Push-up", "Pike Push-up", "Bodyweight Squat", "Split Squat", "Dead Bug", "Plank",
+                                     "Side Plank", "Hollow Body Hold", "L-Sit", "Ab Wheel Rollout", "Reverse Crunch", "Russian Twist",
+                                     "Neck Curl", "Neck Extension"]
+    static func check(_ name: String, equipment: String) -> Bool { self.equipment.contains(equipment) || names.contains(name) }
+    /// "BW", "BW + 25", or plain "185" for loaded lifts.
+    static func label(_ weight: Double, bodyweight: Bool) -> String {
+        guard bodyweight else { return fmtWeight(weight) }
+        return weight > 0 ? "BW + \(fmtWeight(weight))" : "BW"
+    }
+}
+
+/// What you can say while voice logging is on. Parsing only; WorkoutView applies it.
+enum VoiceCommand: Equatable {
+    case log(reps: Int?, weight: Double?)
+    case skipRest, addSet, undo
+
+    private static let words: [String: Int] = [
+        "zero": 0, "one": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4, "five": 5, "six": 6, "seven": 7,
+        "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+        "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+        "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100,
+    ]
+
+    /// Splits speech into tokens, turning number words into digits ("one eighty five" → 185, "twenty five" → 25).
+    static func tokens(_ text: String) -> [String] {
+        let raw = text.lowercased().replacingOccurrences(of: "-", with: " ")
+            .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".")).inverted).filter { !$0.isEmpty }
+        var out: [String] = []
+        var i = 0
+        func isNum(_ s: String) -> Int? { Int(s) ?? words[s] }
+        while i < raw.count {
+            let w = raw[i]
+            // "to"/"too"/"for" are only numbers right before "reps", or after "at"/"with".
+            if ["to", "too", "for"].contains(w) {
+                let next = i + 1 < raw.count ? raw[i + 1] : ""
+                let prev = i > 0 ? raw[i - 1] : ""
+                if !(next.hasPrefix("rep") || ["at", "with"].contains(prev)) { out.append(w); i += 1; continue }
+            }
+            if Double(w) != nil, Int(w) == nil { out.append(w); i += 1; continue }   // "182.5"
+            guard var n = isNum(w) else { out.append(w); i += 1; continue }
+            i += 1
+            // "one eighty five" / "two twenty five": a single digit then a 2-digit number = hundreds.
+            if n < 10, i < raw.count, let m = isNum(raw[i]), m >= 10, m < 100, words[raw[i]] != nil || raw[i].count == 2 {
+                n = n * 100 + m; i += 1
+                if m % 10 == 0, i < raw.count, let k = isNum(raw[i]), k < 10 { n += k; i += 1 }
+            } else if n >= 20, n < 100, n % 10 == 0, i < raw.count, let k = words[raw[i]], k < 10 {
+                n += k; i += 1   // "twenty five"
+            } else if n < 10, i < raw.count, raw[i] == "hundred" {
+                n *= 100; i += 1
+            }
+            out.append(String(n))
+        }
+        return out
+    }
+
+    static func parse(_ text: String) -> VoiceCommand? {
+        let t = tokens(text)
+        let s = " " + t.joined(separator: " ") + " "
+        if s.contains(" undo ") || s.contains(" undo that ") { return .undo }
+        if s.contains(" skip rest ") || s.contains(" end rest ") || s.contains(" stop rest ") || s.contains(" stop timer ") { return .skipRest }
+        if s.contains(" add set ") || s.contains(" add a set ") || s.contains(" another set ") { return .addSet }
+        let nums = t.indices.compactMap { i in Double(t[i]).map { (i, $0) } }
+        func at(_ word: String) -> Int? { t.firstIndex(of: word) }
+        // "8 at 185", "8 reps at 185", "8 with 185", "185 for 8"
+        for link in ["at", "with", "times", "x"] {
+            if let k = at(link), let a = nums.last(where: { $0.0 < k }), let b = nums.first(where: { $0.0 > k }) {
+                // Reps first ("8 at 185"), unless it's clearly weight first ("185 x 8").
+                let weightFirst = a.1 > 30 && b.1 <= 30
+                return weightFirst ? .log(reps: Int(b.1), weight: a.1) : .log(reps: Int(a.1), weight: b.1)
+            }
+        }
+        if let k = at("for"), let a = nums.last(where: { $0.0 < k }), let b = nums.first(where: { $0.0 > k }) {
+            // "185 for 8" = weight for reps; "8 reps for 185" = the other way round.
+            let repsFirst = t[..<k].contains { $0.hasPrefix("rep") }
+            return repsFirst ? .log(reps: Int(a.1), weight: b.1) : .log(reps: Int(b.1), weight: a.1)
+        }
+        // "10 reps", "did 10"
+        if let k = t.firstIndex(where: { $0.hasPrefix("rep") }), let r = nums.last(where: { $0.0 < k }) { return .log(reps: Int(r.1), weight: nil) }
+        if let k = at("did"), let r = nums.first(where: { $0.0 > k }) { return .log(reps: Int(r.1), weight: nil) }
+        // "set done", "done", "log it", "finished"
+        let done = [" done ", " log it ", " log set ", " log the set ", " finished ", " got it ", " that s it "]
+        if done.contains(where: { s.contains($0) }) || s.contains(" set dumb ") || s.contains(" set don ") { return .log(reps: nil, weight: nil) }
+        return nil
+    }
+}
+
+/// Live posing feedback: what to fix for the pose you're aiming for, from a body read. nil = looks right.
+enum PoseCoach {
+    static func fix(target: String, read: PoseRead?) -> String? {
+        guard let read, read.quality > 0.2 else { return "Step back so your whole upper body is in frame" }
+        if read.framing < 0.45 { return "Step back and centre yourself in the frame" }
+        let p = read.points
+        func j(_ k: String) -> (x: Double, y: Double)? { p[k].map { ($0[0], $0[1]) } }
+        let ls = j("left_shoulder_1_joint"), rs = j("right_shoulder_1_joint")
+        let le = j("left_forearm_joint"), re = j("right_forearm_joint")
+        let lw = j("left_hand_joint"), rw = j("right_hand_joint")
+        let lh = j("left_upLeg_joint"), rh = j("right_upLeg_joint")
+        let head = j("head_joint")
+        let shY = [ls?.y, rs?.y].compactMap { $0 }.max() ?? 0.7
+        let hipY = [lh?.y, rh?.y].compactMap { $0 }.min()
+        let torso = hipY.map { max(shY - $0, 0.05) } ?? 0.3
+        let elbows = [le, re].compactMap { $0 }, wrists = [lw, rw].compactMap { $0 }
+        let mid = [ls?.x, rs?.x].compactMap { $0 }.reduce(0, +) / Double(max(1, [ls, rs].compactMap { $0 }.count))
+        let shW = ls.flatMap { a in rs.map { abs(a.x - $0.x) } } ?? 0.2
+
+        switch target {
+        case "front-double", "back-double":
+            if elbows.contains(where: { $0.y < shY - torso * 0.15 }) { return "Raise your elbows up to shoulder height" }
+            if zip([le, re], [lw, rw]).contains(where: { e, w in e != nil && w != nil && w!.y < e!.y }) { return "Bring your fists up by your ears" }
+            if target == "front-double", let h = head, h.y < shY + torso * 0.08 { return "Chest up, chin up" }
+        case "front-victory", "back-victory":
+            if let h = head, wrists.contains(where: { $0.y < h.y }) { return "Reach your fists higher, above your head" }
+            if zip([le, re], [lw, rw]).contains(where: { e, w in e != nil && w != nil && abs(w!.x - mid) < abs(e!.x - mid) }) {
+                return "Open your arms out into a V"
+            }
+        case "front-spread", "back-spread":
+            if let hy = hipY, wrists.contains(where: { $0.y > hy + torso * 0.45 }) { return "Fists down on your hips" }
+            if elbows.count == 2, elbows.map({ abs($0.x - mid) }).min()! < shW * 0.6 { return "Push your elbows out wider" }
+        case "front-crab":
+            if wrists.contains(where: { abs($0.x - mid) > shW * 0.6 }) { return "Bring your fists together in front of your waist" }
+            if wrists.contains(where: { $0.y > shY - torso * 0.2 }) { return "Drop your fists lower, in front of your belly" }
+        case "side-chest":
+            if wrists.count == 2, hypot(wrists[0].x - wrists[1].x, wrists[0].y - wrists[1].y) > shW * 0.8 { return "Grab your front wrist with your other hand" }
+        case "abs-thigh":
+            if let h = head, wrists.contains(where: { $0.y < h.y - torso * 0.1 }) { return "Hands behind your head" }
+        case "front", "back":
+            if let a = ls, let b = rs, abs(a.y - b.y) > torso * 0.1 { return "Level your shoulders" }
+            if wrists.contains(where: { abs($0.x - mid) < shW * 0.45 }) { return "Arms slightly out from your sides" }
+        default: break
+        }
+        // Reading a different named pose than the one asked for.
+        if read.isPose, read.label != target, let want = PhysiquePose.named(target) {
+            return "That looks like \(PhysiquePose.named(read.label)?.name.lowercased() ?? "another pose"). \(want.cue.components(separatedBy: ". ").first ?? "")"
+        }
+        return nil
+    }
+}
+
+/// Exercise you didn't plan but probably want next: same muscles as today first, then the ones you like and use most.
+enum QuickAdd {
+    static func suggest(workoutMuscles: [String], inWorkout: Set<String>, liked: [String], recent: [String],
+                        library: [(name: String, muscle: String)], limit: Int = 8) -> [String] {
+        var out: [String] = []
+        func add(_ n: String) { if !inWorkout.contains(n), !out.contains(n), out.count < limit { out.append(n) } }
+        let muscles = Set(workoutMuscles)
+        recent.filter { n in library.first { $0.name == n }.map { muscles.contains($0.muscle) } ?? false }.forEach(add)
+        liked.filter { n in library.first { $0.name == n }.map { muscles.contains($0.muscle) } ?? false }.forEach(add)
+        recent.forEach(add)
+        library.filter { muscles.contains($0.muscle) }.map(\.name).forEach(add)
+        return out
     }
 }

@@ -13,7 +13,7 @@ import UserNotifications
         do {
             return try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self,
                                       WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self,
-                                      Partner.self, PartnerSet.self)
+                                      Partner.self, PartnerSet.self, Soreness.self)
         } catch {
             fatalError("Could not open the Lifta database: \(error)")
         }

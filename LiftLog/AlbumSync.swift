@@ -37,7 +37,18 @@ import Vision
         d.set(importExisting ? (start?.timeIntervalSince1970 ?? 0) : Date.now.timeIntervalSince1970, forKey: syncedKey)
     }
 
+    /// With All Photos allowed and nothing linked yet, scan the whole library for gym shots automatically
+    /// (from a month before your first workout). Found photos still wait in Review for you to confirm.
+    static func autoLink(_ ctx: ModelContext) {
+        guard UserDefaults.standard.string(forKey: idKey) == nil, !UserDefaults.standard.bool(forKey: "albumAutoOff"),
+              PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+        let first = Store.all(Workout.self, ctx).map(\.start).min()
+        link(id: libraryID, name: "Whole library", importExisting: true,
+             from: first?.addingTimeInterval(-30 * 86_400) ?? Date.now.addingTimeInterval(-365 * 86_400))
+    }
+
     static func unlink() {
+        UserDefaults.standard.set(true, forKey: "albumAutoOff")   // you turned it off; don't relink on your behalf
         for k in [idKey, nameKey, syncedKey] { UserDefaults.standard.removeObject(forKey: k) }
     }
 

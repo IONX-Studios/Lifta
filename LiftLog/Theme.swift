@@ -2,26 +2,46 @@ import SwiftUI
 
 /// App-wide look, picked in Me › Theme. Solid surfaces only (no materials or glass).
 enum AppTheme: String, CaseIterable, Identifiable {
-    case ember, volt, ocean, chalk
+    /// `system` follows the iPhone's light/dark setting (Chalk by day, Ember at night); `tinted` washes everything in the accent.
+    case system, ember, volt, ocean, chalk, tinted
     var id: String { rawValue }
 
     static let key = "theme"
-    static var current: AppTheme { AppTheme(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .ember }
+    static var current: AppTheme { AppTheme(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .system }
 
-    var name: String { rawValue.capitalized }
+    var name: String { self == .system ? "Auto" : rawValue.capitalized }
     var isLight: Bool { self == .chalk }
-    var scheme: ColorScheme { isLight ? .light : .dark }
+    /// nil lets the system decide (Auto).
+    var scheme: ColorScheme? { self == .system ? nil : isLight ? .light : .dark }
 
-    var accent: Color {
+    /// A colour that follows light/dark mode (Auto) or is fixed.
+    private func pick(_ f: (AppTheme) -> Color) -> Color {
+        guard self == .system else { return f(self) }
+        let light = UIColor(f(.chalk)), dark = UIColor(f(.ember))
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    var accent: Color { pick { $0.fixedAccent } }
+    var background: Color { pick { $0.fixedBackground } }
+    var surface: Color { pick { $0.fixedSurface } }
+    var hero: Color { pick { $0.fixedHero } }
+    var chip: Color { pick { $0.fixedChip } }
+    /// Title and tab text.
+    var text: Color { self == .system ? Color(UIColor.label) : isLight ? .black : .white }
+
+    private var fixedAccent: Color {
         switch self {
+        case .system, .tinted: return Color(hex: 0xFF6B4A)
         case .ember: return Color(hex: 0xFF6B4A)
         case .volt: return Color(hex: 0xC6F432)
         case .ocean: return Color(hex: 0x3DA9FC)
         case .chalk: return Color(hex: 0xE2502F)
         }
     }
-    var background: Color {
+    private var fixedBackground: Color {
         switch self {
+        case .system: return Color(hex: 0x0E0F12)
+        case .tinted: return Color(hex: 0x1A0F0C)
         case .ember: return Color(hex: 0x0E0F12)
         case .volt: return Color(hex: 0x0B0D0A)
         case .ocean: return Color(hex: 0x0A0F16)
@@ -29,8 +49,10 @@ enum AppTheme: String, CaseIterable, Identifiable {
         }
     }
     /// Cards and rows.
-    var surface: Color {
+    private var fixedSurface: Color {
         switch self {
+        case .system: return Color(hex: 0x17191F)
+        case .tinted: return Color(hex: 0x2A1712)
         case .ember: return Color(hex: 0x17191F)
         case .volt: return Color(hex: 0x161A12)
         case .ocean: return Color(hex: 0x132030)
@@ -38,8 +60,10 @@ enum AppTheme: String, CaseIterable, Identifiable {
         }
     }
     /// The hero block at the top of Home and other tinted panels.
-    var hero: Color {
+    private var fixedHero: Color {
         switch self {
+        case .system: return Color(hex: 0x1C1512)
+        case .tinted: return Color(hex: 0x33190F)
         case .ember: return Color(hex: 0x1C1512)
         case .volt: return Color(hex: 0x151A0F)
         case .ocean: return Color(hex: 0x0F1A26)
@@ -47,8 +71,10 @@ enum AppTheme: String, CaseIterable, Identifiable {
         }
     }
     /// Chips and inner tiles on top of a surface or hero.
-    var chip: Color {
+    private var fixedChip: Color {
         switch self {
+        case .system: return Color(hex: 0x24201D)
+        case .tinted: return Color(hex: 0x3A2019)
         case .ember: return Color(hex: 0x24201D)
         case .volt: return Color(hex: 0x1F2617)
         case .ocean: return Color(hex: 0x172434)
@@ -116,14 +142,14 @@ struct Eyebrow: View {
 
 /// Theme picker: four swatches. Changing it rebuilds the app's views (see RootView).
 struct ThemePicker: View {
-    @AppStorage(AppTheme.key) private var themeRaw = AppTheme.ember.rawValue
+    @AppStorage(AppTheme.key) private var themeRaw = AppTheme.system.rawValue
     var body: some View {
         HStack(spacing: 8) {
             ForEach(AppTheme.allCases) { t in
                 Button { TabBarLook.apply(t); themeRaw = t.rawValue } label: {
                     VStack(spacing: 6) {
                         Circle().fill(t.accent).frame(width: 26, height: 26)
-                        Text(t.name).font(.caption.weight(.semibold)).foregroundStyle(t.isLight ? Color.black : Color.white)
+                        Text(t.name).font(.caption.weight(.semibold)).foregroundStyle(t.text)
                     }
                     .frame(maxWidth: .infinity, minHeight: 72)
                     .background(t.background, in: RoundedRectangle(cornerRadius: 14))

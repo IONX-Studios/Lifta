@@ -1,3 +1,4 @@
+import Photos
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -40,7 +41,7 @@ struct PhotosView: View {
                 } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 .accessibilityLabel("Album options")
             }
-            if AlbumSync.name == nil { FindGymPhotosCard() }
+            if AlbumSync.name == nil || PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited { FindGymPhotosCard() }
             let review = logs.filter { $0.needsReview && $0.hasPhoto }
             if !review.isEmpty && filter != "Review" {
                 HStack {
@@ -625,15 +626,22 @@ struct FindGymPhotosCard: View {
     @State private var note: String?
 
     var body: some View {
+        let limited = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
         HStack(spacing: 12) {
-            Image(systemName: "sparkle.magnifyingglass").font(.title2).foregroundStyle(Color.accent)
+            Image(systemName: limited ? "photo.badge.exclamationmark" : "sparkle.magnifyingglass").font(.title2).foregroundStyle(Color.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Find your gym photos").font(.subheadline.bold())
-                Text(note ?? "Scans your whole library and picks out physique and gym shots of you. You confirm each one.")
+                Text(limited ? "Lifta only sees some photos" : "Find your gym photos").font(.subheadline.bold())
+                Text(note ?? (limited ? "Allow All Photos (Settings › Lifta › Photos › Full Access) and Lifta adds your gym shots automatically from then on."
+                              : "Scans your whole library and picks out physique and gym shots of you, then keeps adding new ones. You confirm each one."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if busy { ProgressView() } else {
+            if busy { ProgressView() } else if limited {
+                Button("Allow all") {
+                    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
                 Button("Scan") { Task { await scan() } }.buttonStyle(.borderedProminent)
             }
         }

@@ -16,6 +16,9 @@ struct LiftLogApp: App {
             if change == 0 { t.stop() } else if t.isRunning { t.setTarget(t.target + change) }
             LiveRest.sync(AppState.active, timer: t)
         }
+        if UserDefaults.standard.double(forKey: Prefs.firstOpened) == 0 {
+            UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: Prefs.firstOpened)
+        }
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
@@ -55,7 +58,7 @@ struct RootView: View {
     @Query(filter: #Predicate<Workout> { $0.end == nil }) private var active: [Workout]
     @Query(filter: #Predicate<Workout> { $0.end != nil }, sort: \Workout.start, order: .reverse) private var finished: [Workout]
     @State private var router = Router.shared
-    @AppStorage(AppTheme.key) private var themeRaw = AppTheme.ember.rawValue
+    @AppStorage(AppTheme.key) private var themeRaw = AppTheme.system.rawValue
     @State private var pro = ProStore.shared
     @State private var shared: SharedPlan?
     @Environment(\.modelContext) private var ctx
@@ -69,7 +72,7 @@ struct RootView: View {
     }
 
     var body: some View {
-        let theme = AppTheme(rawValue: themeRaw) ?? .ember
+        let theme = AppTheme(rawValue: themeRaw) ?? .system
         TabView(selection: $tab) {
             HomeView(tab: $tab).tabItem { Label("Home", systemImage: "house.fill") }.tag(Tab.home)
             WorkoutTab(tab: $tab).tabItem { Label("Workout", systemImage: "dumbbell.fill") }.tag(Tab.workout)
@@ -82,7 +85,7 @@ struct RootView: View {
         .preferredColorScheme(theme.scheme)
         .environment(pro)
         .onAppear { TabBarLook.apply(theme) }
-        .onChange(of: themeRaw) { _, new in TabBarLook.apply(AppTheme(rawValue: new) ?? .ember) }
+        .onChange(of: themeRaw) { _, new in TabBarLook.apply(AppTheme(rawValue: new) ?? .system) }
         .task { await pro.start() }
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { _ in })) { OnboardingView() }
         .onChange(of: syncKey, initial: true) {
@@ -95,7 +98,7 @@ struct RootView: View {
             if let p = PlanShare.parse(url) { shared = SharedPlan(payload: p) } else { print("RootView: ignored link \(url.absoluteString.prefix(80))") }
         }
         .onChange(of: phase, initial: true) { _, p in
-            if p == .active { HealthSync.syncAll(ctx); Task { await Thumbs.backfill(ctx); await PoseRecheck.run(ctx); await AlbumSync.sync(ctx) } } // thumbnails for old photos, then the linked album
+            if p == .active { HealthSync.syncAll(ctx); Task { await Thumbs.backfill(ctx); await PoseRecheck.run(ctx); AlbumSync.autoLink(ctx); await AlbumSync.sync(ctx) } } // thumbnails for old photos, then the linked album
         }
     }
 }

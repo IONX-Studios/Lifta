@@ -23,6 +23,7 @@ struct HomeView: View {
     @Query(sort: \BodyLog.date, order: .reverse) private var logs: [BodyLog]
     @Query(sort: \Gym.name) private var gyms: [Gym]
     @Query private var measures: [Measurement]
+    @Query(sort: \Soreness.date, order: .reverse) private var soreness: [Soreness]
     @AppStorage(Prefs.goal) private var goalRaw = Goal.hypertrophy.rawValue
     @AppStorage(Prefs.gym) private var gymName = ""
     @AppStorage(Prefs.goalWeight) private var goalWeight = 0.0
@@ -40,8 +41,11 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     hero
                     VStack(alignment: .leading, spacing: 12) {
+                        if let w = SorenessCard.due(finished, answered: soreness) { SorenessCard(workout: w).padding(.top, 4) }
                         SectionHeader(title: "Quick actions").padding(.top, 4)
                         quickActions
+                        SectionHeader(title: "Your body").padding(.top, 8)
+                        BodyMapCard()
                         if !suggestions.isEmpty {
                             SectionHeader(title: "For you").padding(.top, 8)
                             suggestionList

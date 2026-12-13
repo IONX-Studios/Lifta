@@ -1,0 +1,1242 @@
+{
+"Ab Wheel Rollout": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1573/a9ab402b-61ef-4d60-b91a-df52bf7f41a9.jpg"
+},
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1573/662db55d-68d0-4297-8215-3dcf6c21c778.jpg"
+},
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1573/b8efea91-8fcb-4926-82a9-76c62b16925f.jpg"
+}
+],
+"videos": []
+},
+"Back Squat": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/615/4a49b327-60a9-4e14-838f-42146a0f8c47.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/615/341081aa-218d-4011-8e71-fe3ffde3a20e.mp4"
+}
+]
+},
+"Barbell Bench Press": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/192/Bench-press-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/192/Bench-press-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/73/636fc5a2-b156-4de7-9c1a-6f9ff8a74ccb.MP4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/73/332ccc3a-dd4d-4f75-b8b3-ef9dac393f66.mp4"
+}
+]
+},
+"Barbell Row": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/109/Barbell-rear-delt-row-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/109/Barbell-rear-delt-row-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/83/087194df-3359-4137-a902-9f8d20a79d1f.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/83/12124ca7-a180-47df-b7a8-98a5f0b6dd3d.mp4"
+}
+]
+},
+"Barbell Shrug": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/150/Barbell-shrugs-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/150/Barbell-shrugs-2.png"
+}
+],
+"videos": []
+},
+"Bench Dip": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/83/Bench-dips-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/83/Bench-dips-2.png"
+}
+],
+"videos": []
+},
+"Box Squat": {
+"images": [],
+"videos": []
+},
+"Bulgarian Split Squat": {
+"images": [
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/988/6283b258-a4d7-4833-84f7-a38987022d3d.png"
+}
+],
+"videos": []
+},
+"Cable Curl": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/129/Standing-biceps-curl-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/129/Standing-biceps-curl-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/95/8294680f-3e56-4947-af14-9d66645dd8e2.MP4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/95/22181867-591a-4e3a-a548-f6ac18c1df8e.mp4"
+}
+]
+},
+"Cable Fly": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/122/Incline-cable-flyes-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/122/Incline-cable-flyes-2.png"
+}
+],
+"videos": []
+},
+"Cable Kickback": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1509/2a423950-1004-4f5c-a36c-a94d66e40749.MP4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1509/95db3ece-0c67-401a-b1c2-8cb347912765.MP4"
+}
+]
+},
+"Cable Lateral Raise": {
+"images": [
+{
+"credit": "carlos3c \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1378/7c1fcf34-fb7e-45e7-a0c1-51f296235315.jpg"
+}
+],
+"videos": []
+},
+"Cable Pushdown": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/805/7a437824-e2cc-46e1-804a-674f0ea31d25.png"
+}
+],
+"videos": []
+},
+"Captain's Chair Knee Raise": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/2674/3e752d40-288d-4a45-9b51-1f18433e664f.webp"
+}
+],
+"videos": []
+},
+"Chest-Supported Row": {
+"images": [
+{
+"credit": "carlos3c \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1283/e7262f70-7512-408a-8d00-4c499ef632fc.jpg"
+}
+],
+"videos": []
+},
+"Chin-up": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/152/6c1a7459-266d-491a-bd50-7cbaea2bc771.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/152/b2c5a9f9-8beb-41f7-841c-9664d22a427e.png"
+}
+],
+"videos": []
+},
+"Close-Grip Bench": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/88/Narrow-grip-bench-press-1.png"
+},
+{
+"credit": "nishant0712 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/76/9abec4e4-90ba-44f9-9e6e-5e35f7273078.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/88/Narrow-grip-bench-press-2.png"
+}
+],
+"videos": []
+},
+"Deadlift": {
+"images": [
+{
+"credit": "philip \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/184/1709c405-620a-4d07-9658-fade2b66a2df.jpeg"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/184/264851ae-0fa3-4ff8-9f55-4208c7fe1f2d.mp4"
+}
+]
+},
+"Decline Push-up": {
+"images": [
+{
+"credit": "anon1337 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1112/81f40bee-4adf-4317-8476-1a87706e3031.png"
+}
+],
+"videos": []
+},
+"Decline Sit-up": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/93/Decline-crunch-1.png"
+},
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/93/Decline-crunch-2.png"
+}
+],
+"videos": []
+},
+"Diamond Push-up": {
+"images": [
+{
+"credit": "philip \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1086/b2ee8d9b-0480-4992-8494-c223b37c2696.jpg"
+}
+],
+"videos": []
+},
+"Dips": {
+"images": [
+{
+"credit": "cshep442 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/194/34600351-8b0b-4cb0-8daa-583537be15b0.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/194/7bd969ea-a602-420b-ab92-607388f2f91b.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/194/d039ec90-474d-47a9-a3ad-bf0b00828c82.MP4"
+}
+]
+},
+"Dumbbell Bench Press": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/97/Dumbbell-bench-press-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/97/Dumbbell-bench-press-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/75/9b11376f-ba10-4e74-b43d-fd22a077e960.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/75/e0877b54-4a5a-483f-8783-173a836b6fba.mp4"
+}
+]
+},
+"Dumbbell Floor Press": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1084/91dd5a95-1c45-46f2-a074-de41b6ad599b.jpg"
+}
+],
+"videos": []
+},
+"Dumbbell Kickback": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/655/ccc244f4-5963-40f0-9135-b215c3b173cb.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/655/349223a2-995e-48f4-bb96-d530c0f24022.mp4"
+}
+]
+},
+"Dumbbell Lateral Raise": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/148/lateral-dumbbell-raises-large-2.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/148/lateral-dumbbell-raises-large-1.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/348/db747ec0-6f38-4735-a0e4-5e5048a7536c.mp4"
+}
+]
+},
+"Dumbbell Row": {
+"images": [
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/81/a751a438-ae2d-4751-8d61-cef0e9292174.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/81/e77555c7-8165-44c9-904d-2007471d8232.mp4"
+}
+]
+},
+"Dumbbell Side Bend": {
+"images": [
+{
+"credit": "AlucardEvil40 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1650/1d7a5336-ec0b-4898-a474-78ba32789bf3.webp"
+}
+],
+"videos": []
+},
+"EZ Bar Curl": {
+"images": [
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/94/6dee2f60-aea2-4f2d-9bf6-aef50c4f9483.png"
+}
+],
+"videos": []
+},
+"Face Pull": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/222/8cce1853-e034-4953-8c41-0ba52b4442e7.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/222/4b173df5-6e30-4175-b3f7-5c70d254d9af.mp4"
+}
+]
+},
+"Front Squat": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/191/Front-squat-1-857x1024.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/191/Front-squat-2-857x1024.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/257/2a94a916-5508-41d7-8a6f-d98baf3f085e.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/257/54f5350c-967a-4c2c-ac61-6f36ad48493a.mp4"
+}
+]
+},
+"Glute Bridge": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/265/7528acb4-b2cc-4b75-b6ae-d514cbd4f78b.png"
+}
+],
+"videos": []
+},
+"Goblet Squat": {
+"images": [
+{
+"credit": "philip \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/203/1c052351-2af0-4227-aeb0-244008e4b0a8.jpeg"
+},
+{
+"credit": "philip \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/203/2ab30113-4e08-4d39-9d23-d901ce2c0971.jpeg"
+},
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/203/300a44ac-4368-48e2-8b18-beea32ab915d.gif"
+}
+],
+"videos": []
+},
+"Good Morning": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1392/a02c9c7d-f42d-43e0-9946-1b99b014daee.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1392/af848376-3db3-4b16-a056-4aa936d49da4.png"
+}
+],
+"videos": []
+},
+"Hack Squat": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1414/c2928ee4-f89a-458c-aa44-eadc36049a17.mp4"
+}
+]
+},
+"Hammer Curl": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/86/Bicep-hammer-curl-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/86/Bicep-hammer-curl-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/272/90caa959-13da-4620-94cb-d99212158bb8.mp4"
+}
+]
+},
+"Hand Gripper": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/279/36605bc8-d7e1-43e1-87c1-b9cb50db62b2.webp"
+}
+],
+"videos": []
+},
+"Hanging Knee Raise": {
+"images": [],
+"videos": []
+},
+"Hanging Leg Raise": {
+"images": [],
+"videos": []
+},
+"Hip Abduction": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1748/923a3ff7-c269-49bd-9f03-697151a40f06.jpg"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1748/a98aa4e6-59be-44f0-83a6-f389e7395d8a.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1748/56056cd6-fa65-4e96-83c3-25410d71cd47.mp4"
+}
+]
+},
+"Hip Adduction": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/12/4a42cc6f-648d-40cc-a72a-c49dd47e1667.webp"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/12/a79a9c84-d84f-4152-a8f1-8c524343f0c3.mp4"
+}
+]
+},
+"Hip Thrust": {
+"images": [
+{
+"credit": "gustavo5 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/294/dadbda04-7720-4f0f-8dd6-2d6c919bf875.webp"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/294/c6cf78b8-25b8-4afe-854b-6d29af10fcc9.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/294/77b99a16-da82-4236-8f1c-54d51e8b9d57.mp4"
+}
+]
+},
+"Hollow Body Hold": {
+"images": [],
+"videos": []
+},
+"Incline Barbell Bench": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/41/Incline-bench-press-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/41/Incline-bench-press-2.png"
+},
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/538/a1c23996-c8aa-42e3-9dfc-bed0654d849f.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/538/1add5513-4c51-49d1-affe-e8ccfc6a4526.mp4"
+}
+]
+},
+"Incline Dumbbell Curl": {
+"images": [
+{
+"credit": "gustavo5 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/204/f1dbf953-4f0c-4a92-8927-a06b932489b1.webp"
+},
+{
+"credit": "yuhonas/free-exercise-db \u00b7 CC0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/204/83c52f8a-afc9-4fe2-b2ac-3f89f25958e5.jpg"
+},
+{
+"credit": "yuhonas/free-exercise-db \u00b7 CC0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/204/ba0f511b-708f-439d-8a51-522221be7ca7.jpg"
+}
+],
+"videos": []
+},
+"Incline Dumbbell Press": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/16/Incline-press-1.png"
+},
+{
+"credit": "erikocobra \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/537/9f3c7817-3e3d-417d-8b08-2c0a1aa5fe03.jpg"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/16/Incline-press-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/537/e8987644-a057-43e4-a404-b9794dfe23ad.mp4"
+}
+]
+},
+"Incline Push-up": {
+"images": [
+{
+"credit": "Settebello \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1551/a6a9e561-3965-45c6-9f2b-ee671e1a3a45.png"
+}
+],
+"videos": []
+},
+"Inverted Row": {
+"images": [
+{
+"credit": "Gavru \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1198/864906ac-4ac7-4e52-a886-c6bb97950a9f.jpg"
+}
+],
+"videos": []
+},
+"Kettlebell Swing": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/960/da4d0560-da89-4bb5-b91f-746458fb04ad.png"
+}
+],
+"videos": []
+},
+"Knee Push-up": {
+"images": [
+{
+"credit": "Settebello \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1551/a6a9e561-3965-45c6-9f2b-ee671e1a3a45.png"
+}
+],
+"videos": []
+},
+"Lat Pulldown": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/2623/df4f0227-97da-458a-9dbb-113e41e881be.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/2623/4a324639-a1fa-4ef7-b6a3-9c15826412b7.mp4"
+}
+]
+},
+"Leg Extension": {
+"images": [
+{
+"credit": "gustavo5 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/369/3f31c84f-a6d9-4476-924e-c3766f006798.webp"
+},
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/369/78c915d1-e46d-4d30-8124-65d68664c3ef.png"
+},
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/369/4d621b17-f6cb-4107-97c0-9f44e9a2dbc6.webp"
+}
+],
+"videos": []
+},
+"Leg Press": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/371/d2136f96-3a43-4d4c-9944-1919c4ca1ce1.webp"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/371/ead7ed04-41e9-46f2-86c4-72694229ba72.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/371/01bbfa4a-634b-483c-a111-9e5cd904832a.mp4"
+}
+]
+},
+"Leg Press Calf Raise": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/146/8b284904-d072-4381-a256-4c81d8fd9c1f.png"
+}
+],
+"videos": []
+},
+"Low-to-High Cable Fly": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1690/b1e020da-fd83-4953-b3b0-248cdfae675b.MP4"
+}
+]
+},
+"Lying Leg Curl": {
+"images": [
+{
+"credit": "gustavo5 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/365/ee228556-1fc1-4c0b-8b85-839d24e2675e.webp"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/154/lying-leg-curl-machine-large-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/154/lying-leg-curl-machine-large-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/365/61c8c988-2a61-4254-b992-52f68b822eff.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/365/38db5fc0-9bbc-4747-bb97-aed6d9d9e999.mp4"
+}
+]
+},
+"Machine Chest Press": {
+"images": [
+{
+"credit": "roneydya \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/129/b263c968-e067-4750-916a-d8758a7df23e.webp"
+}
+],
+"videos": []
+},
+"Machine Shoulder Press": {
+"images": [
+{
+"credit": "wger.de \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/53/Shoulder-press-machine-2.png"
+},
+{
+"credit": "wger.de \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/53/Shoulder-press-machine-1.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/543/73d2d156-0e3d-4a2b-8849-a3365863e83a.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/543/e21ae756-5ae8-4616-95d5-5f084b335db1.mp4"
+}
+]
+},
+"Negative Pull-up": {
+"images": [
+{
+"credit": "Imobard \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/475/b0554016-16fd-4dbe-be47-a2a17d16ae0e.jpg"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/475/11ab2a25-ca6b-481f-9161-1043c17e2534.mp4"
+}
+]
+},
+"Overhead Cable Extension": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1513/fd300c18-73e5-4441-a863-833e5bde49a2.MP4"
+}
+]
+},
+"Overhead Press": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/687/736a5e12-013b-4fdc-a053-c855757f706d.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/687/5f488060-d579-42f3-b9db-a74f533a92e4.mp4"
+}
+]
+},
+"Pallof Press": {
+"images": [
+{
+"credit": "prevail90 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1194/074e1766-4208-4a67-a211-9721772d99b0.png"
+}
+],
+"videos": []
+},
+"Pec Deck": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/98/Butterfly-machine-2.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/98/Butterfly-machine-1.png"
+}
+],
+"videos": []
+},
+"Pike Push-up": {
+"images": [],
+"videos": []
+},
+"Plank": {
+"images": [
+{
+"credit": "utkb \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/458/b7bd9c28-9f1d-4647-bd17-ab6a3adf5770.png"
+},
+{
+"credit": "utkb \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/458/902e6836-394e-458b-b94e-101d714294e2.png"
+},
+{
+"credit": "utkb \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/458/d1ca4a79-f299-4e70-a391-3e9526c3b141.png"
+}
+],
+"videos": []
+},
+"Preacher Curl": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/193/Preacher-curl-3-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/193/Preacher-curl-3-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/465/be212721-5167-4a2f-9a16-70d8a8c5aec7.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/465/994a909a-8780-4685-a131-d40075b010bf.mp4"
+}
+]
+},
+"Pull-up": {
+"images": [
+{
+"credit": "Imobard \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/475/b0554016-16fd-4dbe-be47-a2a17d16ae0e.jpg"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/475/11ab2a25-ca6b-481f-9161-1043c17e2534.mp4"
+}
+]
+},
+"Push-up": {
+"images": [
+{
+"credit": "Settebello \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1551/a6a9e561-3965-45c6-9f2b-ee671e1a3a45.png"
+}
+],
+"videos": []
+},
+"Rear Delt Fly": {
+"images": [
+{
+"credit": "cshep442 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/822/74affc0d-03b6-4f33-b5f4-a822a2615f68.png"
+},
+{
+"credit": "cshep442 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/822/6a770e5d-cd62-4754-a18c-eebe2103d7c5.png"
+}
+],
+"videos": []
+},
+"Reverse Curl": {
+"images": [
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1290/c05818bf-1c81-46df-9f24-42e354265388.png"
+}
+],
+"videos": []
+},
+"Reverse Lunge": {
+"images": [
+{
+"credit": "philip \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/999/d0931eb3-8db0-4049-bb08-aa4036072056.jfif"
+},
+{
+"credit": "philip \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/999/8548b2d2-004d-48b4-95fd-b1b25f4e53d0.jfif"
+}
+],
+"videos": []
+},
+"Romanian Deadlift": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/507/b683ff23-5eb7-4631-bd82-12ca7cd61165.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/507/7dbdf3ed-cd14-4a1a-8906-3f8bde7b87f1.mp4"
+}
+]
+},
+"Rope Overhead Extension": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1513/fd300c18-73e5-4441-a863-833e5bde49a2.MP4"
+}
+]
+},
+"Russian Twist": {
+"images": [
+{
+"credit": "lion \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1193/70ca5d80-3847-4a8c-8882-c6e9e485e29e.png"
+}
+],
+"videos": []
+},
+"Seated Cable Row": {
+"images": [
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1117/2555c4c3-a84d-47db-b83b-cbf721f12e45.png"
+},
+{
+"credit": "Franpol \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1117/e74255c0-67a0-4309-b78d-2d79e6ff8c11.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1117/164a6d0d-dacf-44f3-81f1-8e74a35b0300.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1117/b81d062c-e1ce-461d-8c1e-c7761e97a14d.mp4"
+}
+]
+},
+"Seated Calf Raise": {
+"images": [],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/590/aced4d22-1d08-49a0-90e8-09b2c07b7f00.mp4"
+}
+]
+},
+"Seated Dumbbell Press": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/123/dumbbell-shoulder-press-large-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/123/dumbbell-shoulder-press-large-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/567/f8d771f9-492f-4743-a45d-747a3ef735ae.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/567/73530bff-ee9d-4334-b62a-c91ba8357f0e.mp4"
+}
+]
+},
+"Seated Leg Curl": {
+"images": [
+{
+"credit": "gustavo5 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/366/f6f9b3c7-0039-4e59-b764-571d290e72ec.webp"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/117/seated-leg-curl-large-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/117/seated-leg-curl-large-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/366/b230ec0b-1c08-4578-9d27-7e7fd5ff6392.mp4"
+}
+]
+},
+"Shrug": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/151/Dumbbell-shrugs-2.png"
+},
+{
+"credit": "AlucardEvil40 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/572/9e730259-1dcd-4b5e-b4cc-9ebc0cfda75c.webp"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/151/Dumbbell-shrugs-1.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/572/06aa0297-4619-45d5-bc25-90cce4979d1a.mp4"
+}
+]
+},
+"Skull Crusher": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/84/Lying-close-grip-triceps-press-to-chin-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/84/Lying-close-grip-triceps-press-to-chin-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/246/0f5dd0d2-6c1e-4482-bdd5-6d4532e2e64d.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/246/75eb8c88-922e-45c5-8be3-ac073f62b63f.MP4"
+}
+]
+},
+"Smith Incline Press": {
+"images": [],
+"videos": []
+},
+"Smith Squat": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1747/af9647dd-04ec-4adf-9c07-4e33edb77277.jpg"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1747/562c66ec-4428-4fad-9b6f-802270d6f81a.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1747/7af1d939-4e91-40ad-85f0-07cd809597c9.mp4"
+}
+]
+},
+"Standing Calf Raise": {
+"images": [
+{
+"credit": "clafal \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/622/9a429bd0-afd3-4ad0-8043-e9beec901c81.jpeg"
+},
+{
+"credit": "clafal \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/622/d6d57067-97de-462e-a8bb-15228d730323.jpeg"
+},
+{
+"credit": "clafal \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/622/0705bc22-fadd-4c19-9c94-649a0b1f927f.jpeg"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/622/53776e4d-a2f3-4042-b3c1-b0f2be2d99af.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/622/1eb8afcb-4c81-49d1-87be-bccec261473e.mp4"
+}
+]
+},
+"Step-up": {
+"images": [],
+"videos": []
+},
+"Straight-Arm Pulldown": {
+"images": [
+{
+"credit": "barry \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1726/2e7e541b-5f55-405a-ae78-3e71b3f42db4.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1726/5225e2d2-7491-46d6-8fe4-935dadee9342.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/1726/5be24e07-c686-41e5-ba99-09155223bf89.mp4"
+}
+]
+},
+"Sumo Deadlift": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/630/b0f0c7d8-5878-4d9e-b820-21acc013741d.webp"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/630/f5e3c55a-d660-446d-90ae-692b07cfaec0.mp4"
+}
+]
+},
+"T-Bar Row": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/106/T-bar-row-1.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/106/T-bar-row-2.png"
+}
+],
+"videos": []
+},
+"Upright Row": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/693/05c91bd2-7814-40b6-b2d1-51ae942b8321.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/693/135c4611-8779-416e-9162-9f436b9dd094.mp4"
+},
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/693/61140d65-3014-49b6-9d18-f98f71153e03.mp4"
+}
+]
+},
+"Walking Lunge": {
+"images": [
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/113/Walking-lunges-1.png"
+},
+{
+"credit": "nishant0712 \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/206/6ec66efd-e74f-4142-bed1-0a0ac74e3294.png"
+},
+{
+"credit": "Everkinetic \u00b7 CC BY-SA 3.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/113/Walking-lunges-2.png"
+}
+],
+"videos": [
+{
+"credit": "Goulart \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-video/206/bbf28534-6771-4bb3-934a-e8a7cb7961b8.mp4"
+}
+]
+},
+"Wall Push-up": {
+"images": [
+{
+"credit": "Settebello \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/1551/a6a9e561-3965-45c6-9f2b-ee671e1a3a45.png"
+}
+],
+"videos": []
+},
+"Wrist Curl": {
+"images": [
+{
+"credit": "wger.de contributors \u00b7 CC BY-SA 4.0 \u00b7 wger.de",
+"url": "https://wger.de/media/exercise-images/51/f1730f56-7aca-4566-8338-3e42b1bee6e1.webp"
+}
+],
+"videos": []
+}
+}
