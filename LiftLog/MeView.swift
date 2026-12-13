@@ -8,13 +8,34 @@ struct MeView: View {
     @Query private var gyms: [Gym]
     @Query(sort: \BodyLog.date, order: .reverse) private var logs: [BodyLog]
     @AppStorage(Prefs.sex) private var sexRaw = Sex.male.rawValue
+    @AppStorage(Prefs.profileName) private var name = ""
+    @AppStorage(Prefs.birthYear) private var birthYear = 0
+    @AppStorage(Prefs.height) private var height = ""
     @State private var showPro = false
     @State private var showSettings = false
+    @State private var showProfile = false
 
     var body: some View {
         let data = RankData.compute(workouts: workouts, gyms: gyms, logs: logs, sex: Sex(rawValue: sexRaw) ?? .male)
         NavigationStack {
             List {
+                Section("Profile") {
+                    Button { showProfile = true } label: {
+                        HStack(spacing: 14) {
+                            Text(String((name.isEmpty ? "Me" : name).prefix(1)).uppercased())
+                                .font(.title2.bold()).foregroundStyle(Color.onAccent).frame(width: 52, height: 52).background(Color.accent, in: Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name.isEmpty ? "Add your name" : name).font(.headline).foregroundStyle(.primary)
+                                Text(profileLine).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }
+                    }
+                    NavigationLink { Form { MyCodeView().padding(.vertical, 8) }.navigationTitle("Your profile code") } label: {
+                        Label("Your profile code", systemImage: "qrcode")
+                    }
+                }
                 Section {
                     NavigationLink {
                         ScrollView { RanksView().padding(.horizontal, 20).padding(.bottom, 24) }.themedScreen().navigationTitle("Ranks")
@@ -51,8 +72,20 @@ struct MeView: View {
             .themedScreen()
             .navigationTitle("Me")
             .sheet(isPresented: $showPro) { ProView() }
+            .sheet(isPresented: $showProfile) { BodyStatsSheet() }
             .sheet(isPresented: $showSettings) { SettingsView() }
         }
+    }
+}
+
+extension MeView {
+    /// "29 · Male · 5'10" · 182 lbs"
+    var profileLine: String {
+        let age = birthYear > 0 ? "\(Calendar.current.component(.year, from: .now) - birthYear)" : nil
+        let sex = Sex(rawValue: sexRaw) == .female ? "Female" : "Male"
+        let weight = logs.first { $0.weight != nil }?.weight.map { "\(fmtWeight($0)) lbs" }
+        let parts = [age, sex, height.isEmpty ? nil : height, weight].compactMap { $0 }
+        return age == nil ? parts.joined(separator: " · ") + " · add your age" : parts.joined(separator: " · ")
     }
 }
 

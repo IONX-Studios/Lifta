@@ -123,12 +123,13 @@ final class Places: NSObject, CLLocationManagerDelegate {
 enum HealthSync {
     static let store = HKHealthStore()
     static var enabled: Bool { UserDefaults.standard.bool(forKey: Prefs.health) && HKHealthStore.isHealthDataAvailable() }
+    private static let sentWorkoutsKey = "health.sentWorkouts", sentWeightsKey = "health.sentWeights", sentFatKey = "health.sentBodyFat"
 
     /// Returns an error message, or nil when access was granted.
     static func authorize() async -> String? {
         guard HKHealthStore.isHealthDataAvailable() else { return "Apple Health isn't available on this device." }
         do {
-            try await store.requestAuthorization(toShare: [HKObjectType.workoutType(), HKQuantityType(.bodyMass)], read: [])
+            try await store.requestAuthorization(toShare: shareTypes, read: [])
             return nil
         } catch {
             print("HealthSync: authorization failed: \(error)")
@@ -136,24 +137,80 @@ enum HealthSync {
         }
     }
 
-    static func save(workoutFrom start: Date, to end: Date) {
+    /// Strength training burns about 5 METs: 5 kcal per kg per hour.
+    static func calories(minutes: Int, pounds: Double) -> Double { 5 * pounds * 0.4536 * Double(minutes) / 60 }
+
+    private static func sent(_ key: String) -> Set<Int> { Set(UserDefaults.standard.array(forKey: key) as? [Int] ?? []) }
+    private static func markSent(_ key: String, _ id: Int) {
+        var s = sent(key)
+        s.insert(id)
+        UserDefaults.standard.set(Array(s), forKey: key)
+    }
+
+    @MainActor private static var running = false
+    @MainActor private static var again = false
+    static let shareTypes: Set<HKSampleType> = [HKObjectType.workoutType(), HKQuantityType(.bodyMass), HKQuantityType(.activeEnergyBurned),
+                                                HKQuantityType(.bodyFatPercentage)]
+    static func allowed(_ t: HKObjectType) -> Bool { store.authorizationStatus(for: t) == .sharingAuthorized }
+
+    /// Sends every finished workout, weigh-in and body-fat number Health doesn't have yet, one at a time. Safe to call often.
+    @MainActor static func syncAll(_ ctx: ModelContext) {
         guard enabled else { return }
-        Task {
-            let config = HKWorkoutConfiguration()
-            config.activityType = .traditionalStrengthTraining
-            let b = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
-            do {
-                try await b.beginCollection(at: start)
-                try await b.endCollection(at: end)
-                _ = try await b.finishWorkout()
-            } catch { print("HealthSync: workout save failed: \(error)") }
+        guard !running else { again = true; return } // finish the current batch, then pick this up
+        let logs = Store.all(BodyLog.self, ctx).filter { $0.weight != nil }.sorted { $0.date < $1.date }
+        var jobs: [(key: String, id: Int, run: () async throws -> Void)] = []
+        let doneW = sent(sentWorkoutsKey)
+        for w in Store.all(Workout.self, ctx) where w.end != nil && w.doneSets > 0 {
+            let id = Int(w.start.timeIntervalSince1970)
+            guard !doneW.contains(id) else { continue }
+            let first = w.allSets.compactMap(\.doneAt).min() ?? w.start
+            let last = max(w.allSets.compactMap(\.doneAt).max() ?? w.end ?? first, first.addingTimeInterval(60))
+            let lbs = logs.last { $0.date <= last }?.weight ?? logs.first?.weight ?? 170
+            let name = w.name, sets = w.doneSets, kcal = calories(minutes: w.minutes, pounds: lbs)
+            jobs.append((sentWorkoutsKey, id, { try await saveWorkout(name, from: first, to: last, sets: sets, kcal: kcal) }))
+        }
+        let doneLbs = sent(sentWeightsKey)
+        for l in logs {
+            let id = Int(l.date.timeIntervalSince1970)
+            guard !doneLbs.contains(id), let lbs = l.weight else { continue }
+            let s = HKQuantitySample(type: HKQuantityType(.bodyMass), quantity: HKQuantity(unit: .pound(), doubleValue: lbs), start: l.date, end: l.date)
+            jobs.append((sentWeightsKey, id, { try await store.save(s) }))
+        }
+        let fat = UserDefaults.standard.double(forKey: Prefs.bodyFat)
+        if fat > 0, UserDefaults.standard.double(forKey: sentFatKey) != fat, allowed(HKQuantityType(.bodyFatPercentage)) {
+            let s = HKQuantitySample(type: HKQuantityType(.bodyFatPercentage), quantity: HKQuantity(unit: .percent(), doubleValue: fat / 100), start: .now, end: .now)
+            jobs.append((sentFatKey, 0, { try await store.save(s); UserDefaults.standard.set(fat, forKey: sentFatKey) }))
+        }
+        guard !jobs.isEmpty else { return }
+        running = true
+        Task { @MainActor in
+            // People who turned Health on before calories and body fat were added get asked for those once.
+            do { try await store.requestAuthorization(toShare: shareTypes, read: []) } catch { print("HealthSync: re-authorize failed: \(error)") }
+            for j in jobs {
+                do {
+                    try await j.run()
+                    if j.key != sentFatKey { markSent(j.key, j.id) }
+                } catch { print("HealthSync: \(j.key) \(j.id) failed: \(error)") }
+            }
+            running = false
+            if again { again = false; syncAll(ctx) }
         }
     }
 
-    static func save(weight: Double, at date: Date = .now) {
-        guard enabled else { return }
-        let s = HKQuantitySample(type: HKQuantityType(.bodyMass), quantity: HKQuantity(unit: .pound(), doubleValue: weight), start: date, end: date)
-        Task { do { try await store.save(s) } catch { print("HealthSync: weight save failed: \(error)") } }
+    private static func saveWorkout(_ name: String, from start: Date, to end: Date, sets: Int, kcal: Double) async throws {
+        let config = HKWorkoutConfiguration()
+        config.activityType = .traditionalStrengthTraining
+        config.locationType = .indoor
+        let b = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        try await b.beginCollection(at: start)
+        if allowed(HKQuantityType(.activeEnergyBurned)) {
+            let energy = HKQuantitySample(type: HKQuantityType(.activeEnergyBurned), quantity: HKQuantity(unit: .kilocalorie(), doubleValue: kcal),
+                                          start: start, end: end)
+            try await b.addSamples([energy])
+        }
+        try await b.addMetadata([HKMetadataKeyIndoorWorkout: true, "LiftaWorkout": name, "LiftaSets": sets])
+        try await b.endCollection(at: end)
+        _ = try await b.finishWorkout()
     }
 }
 
@@ -258,7 +315,7 @@ enum Backup {
                     e.sortedSets.map { SetRow(order: $0.order, weight: $0.weight, reps: $0.reps, rir: $0.rir, kind: $0.kind, done: $0.done, doneAt: $0.doneAt, rest: $0.restTaken) }
                 }
             },
-            body: Store.all(BodyLog.self, ctx).sorted { $0.date < $1.date }.map { BodyRow(date: $0.date, weight: $0.weight, tag: $0.tag, hasPhoto: $0.photo != nil) },
+            body: Store.all(BodyLog.self, ctx).sorted { $0.date < $1.date }.map { BodyRow(date: $0.date, weight: $0.weight, tag: $0.tag, hasPhoto: $0.hasPhoto) },
             measurements: Store.all(Measurement.self, ctx).sorted { $0.date < $1.date }.map { MeasureRow(date: $0.date, name: $0.name, value: $0.value) },
             plans: Store.all(Plan.self, ctx).map { p in PlanRow(name: p.name, items: p.sortedItems.map { "\($0.exerciseName) × \($0.sets)" }) },
             customExercises: Store.all(Exercise.self, ctx).filter(\.isCustom).map(\.name))

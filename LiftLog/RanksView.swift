@@ -10,12 +10,16 @@ import SwiftUI
         /// Exercises with a big jump waiting to be repeated.
         var pending: [String] = []
         var bodyweight: Double = 0
+        var age: Int?
     }
 
     static func compute(workouts: [Workout], gyms: [Gym], logs: [BodyLog], sex: Sex, now: Date = .now) -> Result {
+        let by = UserDefaults.standard.integer(forKey: Prefs.birthYear)
+        let age = by > 0 ? Calendar.current.component(.year, from: now) - by : nil
         var r = Result()
         guard let bw = logs.filter({ $0.weight != nil }).max(by: { $0.date < $1.date })?.weight, bw > 0 else { return r }
         r.bodyweight = bw
+        r.age = age
         let since = now.addingTimeInterval(-90 * 86_400)
         let recent = workouts.filter { $0.end != nil && $0.start >= since }.sorted { $0.start < $1.start }
 
@@ -43,20 +47,21 @@ import SwiftUI
             if let top, top > 0 { holds[name] = top }
         }
 
-        r.groups = Ranking.ranks(best: best, holds: holds, bodyweight: bw, sex: sex)
+        r.groups = Ranking.ranks(best: best, holds: holds, bodyweight: bw, sex: sex, age: age)
         r.overall = Ranking.overall(r.groups)
         for (g, rank) in r.groups {
             guard let target = Rank.nextScore(after: rank) else { r.next[g] = "Top rank"; continue }
             let nextTitle = Rank(score: target + 0.0001).title
             if g == .core {
-                r.next[g] = "Hollow hold \(Int((target * Ranking.coreAdvanced).rounded()))s for \(nextTitle)"
+                let secs = Ranking.value(atPercentile: target, median: Ranking.coreMedian(sex: sex, age: age))
+                r.next[g] = "Hollow hold \(Int(secs.rounded()))s for \(nextTitle)"
                 continue
             }
             // The weakest standard in the group is the one to push.
             let standards = Ranking.groups[g] ?? []
-            let weakest = standards.min { (Ranking.score($0, best: best, bodyweight: bw, sex: sex) ?? 0) < (Ranking.score($1, best: best, bodyweight: bw, sex: sex) ?? 0) }
+            let weakest = standards.min { (Ranking.score($0, best: best, bodyweight: bw, sex: sex, age: age) ?? 0) < (Ranking.score($1, best: best, bodyweight: bw, sex: sex, age: age) ?? 0) }
             if let s = weakest {
-                let lbs = Calibration.roundTo5(target * s.advanced * Ranking.sexFactor(s, sex: sex) * bw)
+                let lbs = Calibration.roundTo5(Ranking.value(atPercentile: target, median: Ranking.median(s, bodyweight: bw, sex: sex, age: age)))
                 r.next[g] = "\(s.name) \(fmtWeight(lbs)) for \(nextTitle)"
             }
         }
@@ -110,6 +115,7 @@ struct RanksView: View {
                     .foregroundStyle(.secondary).card()
             } else {
                 overallCard(data.overall)
+                Text(who(data)).font(.caption).foregroundStyle(.secondary)
                 Eyebrow(text: "By muscle group")
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     ForEach(RankGroup.allCases) { g in groupCard(g, data.groups[g], data.next[g]) }
@@ -131,7 +137,7 @@ struct RanksView: View {
                 }
             }
             .padding(.vertical, 4)
-            Text("Ranks use your best estimated max from the last 90 days, compared with your bodyweight. Similar lifts count too. Women's standards are lower. Leaderboards arrive with Crew.")
+            Text("Ranks are your estimated place in the world among people your age, sex and bodyweight, from your best estimated max in the last 90 days. Similar lifts count too. Gold is the top 40%, Diamond the top 12%, Titan the top 1%. Set your age and sex in Me › Profile.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -144,6 +150,7 @@ struct RanksView: View {
                 if let r {
                     Text(r.title).font(.system(.title2, design: .rounded).bold()).foregroundStyle(Color(hex: r.tier.hex))
                     ProgressView(value: r.progress).tint(Color(hex: r.tier.hex))
+                    Text("\(r.topText) in the world").font(.subheadline.weight(.semibold))
                     Text(r.tier == .titan ? "Top of the ladder" : "\(Int(r.progress * 100))% to the next division").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("Unranked").font(.title2.bold())
@@ -165,11 +172,19 @@ struct RanksView: View {
                 RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 11, height: 11).rotationEffect(.degrees(45))
             }
             Text(r?.title ?? "Unranked").font(.system(.headline, design: .rounded)).foregroundStyle(c)
+            if let r { Text(r.topText).font(.caption.weight(.semibold)) }
             ProgressView(value: r?.progress ?? 0).tint(c)
             Text(next ?? hint(g)).font(.caption2).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
         }
         .padding(12)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func who(_ d: RankData.Result) -> String {
+        let sex = Sex(rawValue: sexRaw) == .female ? "women" : "men"
+        let age = d.age.map { "\($0)-year-old " } ?? ""
+        return "Compared with \(age)\(sex) around \(fmtWeight(Calibration.roundTo5(d.bodyweight))) lbs"
+            + (d.age == nil ? ". Add your age in Me › Profile for a closer match." : ".")
     }
 
     private func hint(_ g: RankGroup) -> String {

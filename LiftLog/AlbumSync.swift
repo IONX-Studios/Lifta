@@ -2,10 +2,15 @@ import AVFoundation
 import Photos
 import SwiftData
 import SwiftUI
+import Vision
 
 /// A linked Photos album: new photos and videos in it are imported when LiftLog opens, with suggested tags to review.
 @MainActor enum AlbumSync {
     static let idKey = "albumID", nameKey = "albumName", syncedKey = "albumSyncedThrough"
+    /// Linking the whole library instead of one album: only photos that pass GymPhoto are imported.
+    static let libraryID = "library"
+    /// Photos checked per launch in library mode, so the app stays responsive; the rest continue next time.
+    static let libraryBatch = 400
     static var name: String? { UserDefaults.standard.string(forKey: nameKey) }
     private static var running = false
 
@@ -22,11 +27,11 @@ import SwiftUI
         return out.sorted { $0.1.localizedCaseInsensitiveCompare($1.1) == .orderedAscending }
     }
 
-    static func link(id: String, name: String, importExisting: Bool) {
+    static func link(id: String, name: String, importExisting: Bool, from start: Date? = nil) {
         let d = UserDefaults.standard
         d.set(id, forKey: idKey)
         d.set(name, forKey: nameKey)
-        d.set(importExisting ? 0 : Date.now.timeIntervalSince1970, forKey: syncedKey)
+        d.set(importExisting ? (start?.timeIntervalSince1970 ?? 0) : Date.now.timeIntervalSince1970, forKey: syncedKey)
     }
 
     static func unlink() {
@@ -51,16 +56,25 @@ import SwiftUI
         let d = UserDefaults.standard
         guard !running, let id = d.string(forKey: idKey) else { return 0 }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        guard status == .authorized || status == .limited,
-              let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject else { return 0 }
+        let library = id == libraryID
+        guard status == .authorized || status == .limited else { return 0 }
+        let album = library ? nil : PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject
+        guard library || album != nil else { return 0 }
         running = true
         defer { running = false }
         let since = Date(timeIntervalSince1970: d.double(forKey: syncedKey))
         let opts = PHFetchOptions()
-        opts.predicate = NSPredicate(format: "creationDate > %@", since as NSDate)
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         var assets: [PHAsset] = []
-        PHAsset.fetchAssets(in: album, options: opts).enumerateObjects { a, _, _ in assets.append(a) }
+        if let album {
+            opts.predicate = NSPredicate(format: "creationDate > %@", since as NSDate)
+            PHAsset.fetchAssets(in: album, options: opts).enumerateObjects { a, _, _ in assets.append(a) }
+        } else {
+            // Whole library: photos only, no screenshots, a batch at a time.
+            opts.predicate = NSPredicate(format: "creationDate > %@ AND (mediaSubtypes & %d) == 0", since as NSDate, PHAssetMediaSubtype.photoScreenshot.rawValue)
+            opts.fetchLimit = libraryBatch
+            PHAsset.fetchAssets(with: .image, options: opts).enumerateObjects { a, _, _ in assets.append(a) }
+        }
         let have = Set(Store.all(BodyLog.self, ctx).compactMap(\.assetID).map { String($0.split(separator: "#").first ?? "") })
         let workouts = Store.all(Workout.self, ctx).filter { $0.end != nil }
         var added = 0
@@ -69,7 +83,18 @@ import SwiftUI
             guard !have.contains(a.localIdentifier) else { continue }
             let date = a.creationDate ?? .now
             let trained = workouts.first { Calendar.current.isDate($0.start, inSameDayAs: date) }?.sortedEntries.map { PhotoTag.forMuscle($0.muscle) } ?? []
-            if a.mediaType == .image, let data = await imageData(a), let ui = UIImage(data: data) {
+            if library {
+                // Check a small copy first (fast); only gym photos get loaded in full.
+                guard let small = await smallImage(a), let cg = small.cgImage else { continue }
+                let o = GymPhoto.orientation(small)
+                guard let r = await Task.detached(priority: .utility, operation: { GymPhoto.check(cg, orientation: o) }).value,
+                      let data = await imageData(a), let ui = UIImage(data: data),
+                      let jpeg = ui.preparingThumbnail(of: GymPhoto.fit(ui.size, 2048))?.jpegData(compressionQuality: 0.7) ?? ui.jpegData(compressionQuality: 0.7)
+                else { continue }
+                Store.savePhotos([PendingPhoto(data: jpeg, tags: r.tags, date: date, score: ui.cgImage.map { PoseEngine.stillScore($0, r) } ?? 0,
+                                               pose: r.label, assetID: a.localIdentifier)], workoutStart: nil, needsReview: true, ctx)
+                added += 1
+            } else if a.mediaType == .image, let data = await imageData(a), let ui = UIImage(data: data) {
                 let small = ui.size.width > 2048 || ui.size.height > 2048
                     ? ui.preparingThumbnail(of: CGSize(width: ui.size.width * 2048 / max(ui.size.width, ui.size.height),
                                                        height: ui.size.height * 2048 / max(ui.size.width, ui.size.height))) ?? ui : ui
@@ -110,6 +135,19 @@ import SwiftUI
         }
     }
 
+    private static func smallImage(_ a: PHAsset) async -> UIImage? {
+        await withCheckedContinuation { c in
+            let o = PHImageRequestOptions()
+            o.isNetworkAccessAllowed = false   // skip photos only in iCloud for the quick check
+            o.deliveryMode = .highQualityFormat
+            o.resizeMode = .fast
+            o.isSynchronous = false
+            PHImageManager.default().requestImage(for: a, targetSize: CGSize(width: 768, height: 768), contentMode: .aspectFit, options: o) { img, _ in
+                c.resume(returning: img)
+            }
+        }
+    }
+
     private static func videoURL(_ a: PHAsset) async -> URL? {
         await withCheckedContinuation { c in
             let o = PHVideoRequestOptions()
@@ -135,6 +173,17 @@ struct AlbumPickerSheet: View {
                     Toggle("Import what's already in it", isOn: $importExisting).tint(Color.accent)
                 } footer: {
                     Text("New photos and videos you add to the album are imported each time you open Lifta, with suggested muscle tags to check. Videos become their best pose frames; the videos stay in Photos.")
+                }
+                Section {
+                    Button { Task { await pick(AlbumSync.libraryID, "Whole library") } } label: {
+                        HStack {
+                            Label("Whole photo library", systemImage: "photo.stack").foregroundStyle(.primary)
+                            Spacer()
+                            if AlbumSync.name == "Whole library" { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
+                        }
+                    }
+                } footer: {
+                    Text("Lifta looks through your photos for gym shots of you: one person filling the frame, in a clear physique pose, and either flexing or in a gym. Everything else is skipped. Found photos wait in Review for you to confirm. Big libraries are checked 400 photos at a time each time you open the app.")
                 }
                 if busy { HStack { ProgressView(); Text("Importing…").foregroundStyle(.secondary) } }
                 if let note { Text(note).foregroundStyle(.secondary) }
@@ -170,12 +219,55 @@ struct AlbumPickerSheet: View {
     }
 
     private func pick(_ id: String, _ name: String) async {
-        AlbumSync.link(id: id, name: name, importExisting: importExisting)
+        // Whole library: start from your first workout (or a year back), not your whole camera roll history.
+        let first = Store.all(Workout.self, ctx).map(\.start).min()
+        let start = id == AlbumSync.libraryID ? (first?.addingTimeInterval(-30 * 86_400) ?? Date.now.addingTimeInterval(-365 * 86_400)) : nil
+        AlbumSync.link(id: id, name: name, importExisting: importExisting, from: start)
         busy = true
         let n = await AlbumSync.sync(ctx)
         busy = false
         note = "Linked \u{201C}\(name)\u{201D}. \(n) photo\(n == 1 ? "" : "s") imported."
         try? await Task.sleep(nanoseconds: 1_200_000_000)
         dismiss()
+    }
+}
+
+/// Is this a gym photo of you? Built for precision: it would rather skip a gym photo than import a beach selfie.
+/// Needs one person filling the frame, clearly in a physique pose, and either a hard flex or a gym-looking scene.
+enum GymPhoto {
+    static let gymWords = ["gym", "fitness", "exercise", "weight", "dumbbell", "barbell", "locker", "sport", "athlet", "bodybuild"]
+
+    static func check(_ img: CGImage, orientation: CGImagePropertyOrientation) -> PoseRead? {
+        guard let r = PoseEngine.read(img, orientation: orientation), r.isPose, r.quality >= 0.5, r.framing >= 0.55 else { return nil }
+        let people = VNDetectHumanRectanglesRequest()
+        people.upperBodyOnly = false
+        let scene = VNClassifyImageRequest()
+        do { try VNImageRequestHandler(cgImage: img, orientation: orientation).perform([people, scene]) } catch {
+            print("GymPhoto: vision failed: \(error)")
+            return nil
+        }
+        // Exactly one big person: group photos and crowds aren't progress photos.
+        let big = (people.results ?? []).filter { $0.boundingBox.height >= 0.45 }
+        guard big.count == 1 else { return nil }
+        let gymScene = (scene.results ?? []).contains { o in o.confidence >= 0.3 && gymWords.contains { o.identifier.lowercased().contains($0) } }
+        return r.flex >= 0.8 || gymScene ? r : nil
+    }
+
+    static func orientation(_ ui: UIImage) -> CGImagePropertyOrientation {
+        switch ui.imageOrientation {
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        default: return .up
+        }
+    }
+
+    static func fit(_ s: CGSize, _ side: CGFloat) -> CGSize {
+        let k = min(1, side / max(s.width, s.height, 1))
+        return CGSize(width: s.width * k, height: s.height * k)
     }
 }

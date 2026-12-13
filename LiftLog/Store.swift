@@ -307,6 +307,48 @@ struct Point: Identifiable {
         return m
     }
 
+    /// Logs one lift on a past date: into that day's workout if there is one, else a new one-set workout.
+    static func logPastLift(_ ex: Exercise, weight: Double, reps: Int, on date: Date, gym: Gym?, _ ctx: ModelContext) {
+        let cal = Calendar.current
+        let w: Workout
+        if let have = all(Workout.self, ctx).first(where: { $0.end != nil && cal.isDate($0.start, inSameDayAs: date) }) { w = have } else {
+            w = Workout(name: "Logged lift", gymName: gym?.name ?? "", planName: nil)
+            w.start = cal.isDateInToday(date) ? .now : cal.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+            w.end = w.start
+            ctx.insert(w)
+        }
+        let e = w.entries.first { $0.exerciseName == ex.name } ?? {
+            let e = WorkoutExercise(ex, order: (w.entries.map(\.order).max() ?? -1) + 1)
+            ctx.insert(e)
+            w.entries.append(e)
+            return e
+        }()
+        let s = SetLog(order: (e.sets.map(\.order).max() ?? -1) + 1, weight: weight, reps: reps, rir: 0)
+        s.done = true
+        s.doneAt = w.start
+        ctx.insert(s)
+        e.sets.append(s)
+        try? ctx.save()
+    }
+
+    /// "Add set" on a finished workout: a logged copy of the last set.
+    static func addPastSet(to e: WorkoutExercise, _ ctx: ModelContext) {
+        let last = e.sortedSets.last
+        let s = SetLog(order: (last?.order ?? -1) + 1, weight: last?.weight ?? 0, reps: last?.reps ?? 8, rir: last?.rir ?? 2)
+        s.done = true
+        s.doneAt = last?.doneAt ?? e.workout?.start
+        ctx.insert(s)
+        e.sets.append(s)
+        try? ctx.save()
+    }
+
+    static func addPastExercise(_ ex: Exercise, to w: Workout, _ ctx: ModelContext) {
+        let e = WorkoutExercise(ex, order: (w.entries.map(\.order).max() ?? -1) + 1)
+        ctx.insert(e)
+        w.entries.append(e)
+        addPastSet(to: e, ctx)
+    }
+
     static func addSet(after s: SetLog?, in e: WorkoutExercise, _ ctx: ModelContext) {
         let base = s ?? e.sortedSets.last
         let order = (base?.order ?? -1) + 1

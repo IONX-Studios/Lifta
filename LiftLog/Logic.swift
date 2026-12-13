@@ -635,13 +635,29 @@ enum PoseScore {
 
         let up = wrists.count == 2 && wrists.allSatisfy { $0.y > neckY }
         let armsDown = wrists.count == 2 && wrists.allSatisfy { $0.y < (hipY ?? neckY - torso) + torso * 0.2 }
+        let bends = [angle(ls, le, lw), angle(rs, re, rw)].compactMap { $0 }
+        // Victory: both arms up and out in a V, fists well above the head, elbows above the shoulders and nearly straight.
+        // (Double biceps differs: elbows at shoulder height and bent about 90°.)
+        let victory = up && wrists.allSatisfy { $0.y > neckY + torso * 0.5 && abs($0.x - midX) > sw * 0.5 }
+            && [le, re].compactMap({ $0 }).allSatisfy { $0.y > neckY + torso * 0.15 } && (bends.min() ?? 0) >= 120
+        // Lat spread: elbows pushed out past the shoulders, bent, fists on the waist.
+        let spread: Bool = {
+            guard let a = le, let b = re, let sl = ls, let sr = rs, let hy = hipY, wrists.count == 2 else { return false }
+            return abs(a.x - midX) > abs(sl.x - midX) * 1.15 && abs(b.x - midX) > abs(sr.x - midX) * 1.15
+                && wrists.allSatisfy { abs($0.y - hy) < torso * 0.35 } && (bends.max() ?? 180) < 155
+        }()
         if face < 0.3 {
             // No face: either a back pose, or a hand over the face.
+            if victory { return make("back-victory", ["Back", "Lats", "Traps", "Shoulders"], 0.9) }
             if wrists.contains(where: { $0.y > neckY && abs($0.x - midX) < sw * 0.45 }) { return reject("hand over face") }
-            if up { return make("back-double", ["Back", "Lats", "Traps", "Shoulders", "Biceps"], 1) }
+            if up, [le, re].compactMap({ $0 }).allSatisfy({ abs($0.y - neckY) < torso * 0.35 }) {
+                return make("back-double", ["Back", "Lats", "Traps", "Shoulders", "Biceps"], 1)
+            }
+            if spread { return make("back-spread", ["Back", "Lats", "Traps"], 0.8) }
             if armsDown && level > 0.5 { return make("back", ["Back", "Lats", "Traps"], 0.35) }
             return make("back-other", ["Back"], 0.1)
         }
+        if victory { return make("front-victory", ["Front", "Lats", "Shoulders"], 0.9) }
         // Hands behind the head with both elbows high and wide: abs and thigh, not a hand over the face.
         // (Double biceps differs: elbows sit at shoulder height and the fists are well above them.)
         if up, let a = le, let b = re, a.y > neckY + torso * 0.15, b.y > neckY + torso * 0.15,
@@ -701,7 +717,8 @@ enum PoseScore {
 
     /// Final 0–1 score for picking the best frame of a pose. `sharp` and `light` are 0–1 image measures.
     static func frameScore(_ r: PoseRead, sharp: Double, light: Double, still: Double) -> Double {
-        0.28 * sharp + 0.22 * r.framing + 0.15 * still + 0.15 * r.quality + 0.15 * r.flex + 0.05 * light
+        // Light counts for a fair share: a well-lit shot should beat a dim one of the same pose.
+        0.23 * sharp + 0.17 * r.framing + 0.15 * still + 0.15 * r.quality + 0.15 * r.flex + 0.15 * light
     }
 }
 
@@ -733,6 +750,12 @@ struct PhysiquePose: Identifiable, Equatable {
                      cue: "Face away. Arms up like the front double biceps and squeeze your shoulder blades together."),
         PhysiquePose(id: "back", name: "Back relaxed", tags: ["Back", "Lats", "Traps"],
                      cue: "Face away, arms slightly out, spread your lats."),
+        PhysiquePose(id: "back-spread", name: "Back lat spread", tags: ["Back", "Lats", "Traps"],
+                     cue: "Face away, fists on your hips. Push your elbows out and forward to widen your back."),
+        PhysiquePose(id: "back-victory", name: "Back victory", tags: ["Back", "Lats", "Traps", "Shoulders"],
+                     cue: "Face away, arms up and out in a V, fists high. Squeeze your back and flare your lats."),
+        PhysiquePose(id: "front-victory", name: "Front victory", tags: ["Front", "Lats", "Shoulders", "Abs", "Obliques"],
+                     cue: "Face the camera, arms up and out in a V, fists high. Flare your lats and tighten your abs."),
     ]
 
     static func named(_ id: String) -> PhysiquePose? { all.first { $0.id == id } }
@@ -788,7 +811,7 @@ enum BestShot {
     /// Bests older than this (counted back from your newest photo) drop out.
     static let window: TimeInterval = 42 * 86_400
     /// A shot from your latest session replaces the best if it scores at least this share of it.
-    static let closeEnough = 0.9
+    static let closeEnough = 0.8
 
     /// Your ★ wins; otherwise the latest session's best shot if it's close enough, else the best in the window.
     static func pick(_ c: [Candidate], newest: Date) -> Int? {

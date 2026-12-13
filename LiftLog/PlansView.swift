@@ -6,23 +6,34 @@ struct PlanEditor: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @State private var picking = false
+    @State private var swapping: PlanItem?
+    @Query private var exercises: [Exercise]
 
     var body: some View {
+        let known = Set(exercises.map(\.name))
         List {
             Section { TextField("Name", text: $plan.name).font(.headline) }
-            Section("Exercises · sets · working weight") {
-                ForEach(plan.sortedItems) { item in ItemRow(item: item) }
-                    .onDelete { idx in
-                        let items = plan.sortedItems
-                        for i in idx { ctx.delete(items[i]) }
-                        renumber()
-                    }
+            Section {
+                ForEach(plan.sortedItems) { item in
+                    ItemRow(item: item)
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { ctx.delete(item); renumber() } label: { Label("Delete", systemImage: "trash") }
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button { swapping = item } label: { Label("Edit", systemImage: "pencil") }.tint(.blue)
+                            if let easy = Progressions.easier(than: item.exerciseName), known.contains(easy) {
+                                Button { item.exerciseName = easy } label: { Label("Easier", systemImage: "arrow.down") }.tint(.green)
+                            }
+                        }
+                }
                     .onMove { from, to in
                         var items = plan.sortedItems
                         items.move(fromOffsets: from, toOffset: to)
                         for (i, it) in items.enumerated() { it.order = i }
                     }
                 Button { picking = true } label: { Label("Add exercise", systemImage: "plus") }
+            } header: { Text("Exercises · sets · working weight") } footer: {
+                Text("Swipe left to delete. Swipe right to change the exercise or use an easier version.")
             }
             Section {
                 Button("Delete workout", role: .destructive) { ctx.delete(plan); dismiss() }
@@ -30,6 +41,7 @@ struct PlanEditor: View {
         }
         .navigationTitle("Edit")
         .toolbar { EditButton() }
+        .sheet(item: $swapping) { item in ExercisePicker { ex in item.exerciseName = ex.name } }
         .sheet(isPresented: $picking) {
             ExercisePicker { ex in
                 plan.items.append(PlanItem(exerciseName: ex.name, sets: 3, order: (plan.items.map(\.order).max() ?? -1) + 1))

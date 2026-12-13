@@ -61,10 +61,10 @@ struct SettingsView: View {
                         .onChange(of: health) { _, on in
                             guard on else { return }
                             Task {
-                                if let err = await HealthSync.authorize() { healthNote = err; health = false } else { healthNote = nil }
+                                if let err = await HealthSync.authorize() { healthNote = err; health = false } else { healthNote = nil; HealthSync.syncAll(ctx) }
                             }
                         }
-                } header: { Text("Apple Health") } footer: { Text(healthNote ?? "Saves each workout as strength training, and your weigh-ins.") }
+                } header: { Text("Apple Health") } footer: { Text(healthNote ?? "Sends every workout (as strength training, with estimated calories), every weigh-in and your body-fat number to Apple Health, including ones from before you turned this on. New ones go as you log them.") }
 
                 Section {
                     Text("During a workout, say \u{201C}Log a set in Lifta\u{201D} (Siri asks for weight and reps) or \u{201C}Complete set in Lifta\u{201D} to log it as filled in.")

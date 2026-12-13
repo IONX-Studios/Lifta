@@ -27,7 +27,7 @@ struct OnboardingView: View {
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
     private var base: Gym? { gyms.first(where: \.isBase) ?? gyms.first }
-    private var startPhotos: [BodyLog] { logs.filter { $0.photo != nil } }
+    private var startPhotos: [BodyLog] { logs.filter { $0.hasPhoto } }
 
     var body: some View {
         NavigationStack {

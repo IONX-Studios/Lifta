@@ -268,6 +268,10 @@ extension PartnerSet: LoggableSet {}
     var assetID: String?
     /// Imported automatically; tags are suggestions until you look at it.
     var needsReview: Bool = false
+    /// Set when `photo` is saved, so lists never have to load full photos to know one is there.
+    var hasPhoto: Bool = false
+    /// Small JPEG for grids (Thumbs.make). Older photos get one at launch.
+    @Attribute(.externalStorage) var thumb: Data?
 
     var allTags: [String] { tags.isEmpty ? [tag] : tags }
 
@@ -276,6 +280,7 @@ extension PartnerSet: LoggableSet {}
         self.weight = weight
         self.photo = photo
         self.tag = tag
+        self.hasPhoto = photo != nil
     }
 }
 

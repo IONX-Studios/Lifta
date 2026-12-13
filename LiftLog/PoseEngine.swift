@@ -200,6 +200,12 @@ enum PoseEngine {
             }
             if nearFlex { best[label] = nil }
         }
+        // One held moment read as two poses (arms passing through a double biceps on the way to a victory, say):
+        // keep only the better frame of any two within 1.2 s of each other.
+        var kept: [String: Int] = [:]
+        for (label, i) in best.sorted(by: { sc[$0.value] > sc[$1.value] })
+        where !kept.values.contains(where: { abs(frames[$0].time - frames[i].time) < 1.2 }) { kept[label] = i }
+        best = kept
         let want = Set(focus)
         return best.map { label, i in
             let tags = frames[i].read?.tags ?? []

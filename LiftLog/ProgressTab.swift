@@ -239,6 +239,8 @@ struct HistoryView: View {
     @State private var deleting: Workout?
     @State private var unit = TrainingAge.weeks
     @State private var month = Date.now
+    @State private var opened: Workout?
+    @State private var loggingPR = false
 
     var body: some View {
         let finished = workouts.filter { $0.end != nil }
@@ -254,8 +256,14 @@ struct HistoryView: View {
                 StatTile(value: "\(finished.filter { Calendar.current.isDate($0.start, equalTo: month, toGranularity: .month) }.count)", label: "this month")
                 StatTile(value: "\(finished.count)", label: "total workouts")
             }
-            MonthGrid(month: $month, days: Set(finished.map { Calendar.current.startOfDay(for: $0.start) }))
-                .deleteWorkoutDialog($deleting) { Store.deleteWorkout($0, ctx) }
+            MonthGrid(month: $month, days: Set(finished.map { Calendar.current.startOfDay(for: $0.start) })) { day in
+                opened = finished.first { Calendar.current.isDate($0.start, inSameDayAs: day) }
+            }
+            .deleteWorkoutDialog($deleting) { Store.deleteWorkout($0, ctx) }
+            Button { loggingPR = true } label: {
+                Label("Log a PR or past lift", systemImage: "trophy").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
             SectionHeader(title: "Recent").padding(.top, 8)
             VStack(spacing: 0) {
                 ForEach(finished.prefix(20)) { w in
@@ -279,7 +287,48 @@ struct HistoryView: View {
                 }
             }
             .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
-            if !finished.isEmpty { Text("Press and hold a workout to delete it.").font(.caption).foregroundStyle(.secondary) }
+            if !finished.isEmpty { Text("Tap a day or a workout to see and edit it. Press and hold a workout to delete it.").font(.caption).foregroundStyle(.secondary) }
+        }
+        .navigationDestination(item: $opened) { WorkoutSummary(workout: $0) }
+        .sheet(isPresented: $loggingPR) { LogLiftSheet() }
+    }
+}
+
+/// A lift done outside the app (or a PR you forgot to log), saved on its own date.
+struct LogLiftSheet: View {
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query private var gyms: [Gym]
+    @AppStorage(Prefs.gym) private var gymName = ""
+    @State private var exercise: Exercise?
+    @State private var picking = false
+    @State private var weight: Double = 0
+    @State private var reps = 1
+    @State private var date = Date.now
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Button { picking = true } label: {
+                    HStack { Text("Exercise").foregroundStyle(.primary); Spacer(); Text(exercise?.name ?? "Choose").foregroundStyle(.secondary) }
+                }
+                HStack { Text("Weight (lbs)"); Spacer(); TextField("0", value: $weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90) }
+                Stepper("Reps: \(reps)", value: $reps, in: 1...50)
+                DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
+            }
+            .navigationTitle("Log a lift")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        if let exercise { Store.logPastLift(exercise, weight: weight, reps: reps, on: date, gym: gyms.current(gymName), ctx) }
+                        dismiss()
+                    }
+                    .disabled(exercise == nil)
+                }
+            }
+            .sheet(isPresented: $picking) { ExercisePicker { exercise = $0 } }
         }
     }
 }
@@ -297,6 +346,8 @@ extension View {
 struct MonthGrid: View {
     @Binding var month: Date
     let days: Set<Date>
+    /// Tap a highlighted day to open what you did.
+    var onTap: ((Date) -> Void)? = nil
 
     var body: some View {
         let cal = Calendar.current
@@ -318,11 +369,15 @@ struct MonthGrid: View {
                 ForEach(0..<lead, id: \.self) { _ in Color.clear.frame(height: 34) }
                 ForEach(0..<count, id: \.self) { i in
                     let d = cal.date(byAdding: .day, value: i, to: start) ?? start
-                    Text("\(i + 1)").font(.subheadline.monospacedDigit())
-                        .frame(width: 34, height: 34)
-                        .background(days.contains(d) ? Color.accent : .clear, in: Circle())
-                        .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.accent : .clear, lineWidth: 2))
-                        .foregroundStyle(d > .now ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.primary)
+                    Button { onTap?(d) } label: {
+                        Text("\(i + 1)").font(.subheadline.monospacedDigit())
+                            .frame(width: 34, height: 34)
+                            .background(days.contains(d) ? Color.accent : .clear, in: Circle())
+                            .overlay(Circle().stroke(cal.isDateInToday(d) ? Color.accent : .clear, lineWidth: 2))
+                            .foregroundStyle(d > .now ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(onTap == nil || !days.contains(d))
                 }
             }
         }
@@ -336,27 +391,36 @@ struct WorkoutSummary: View {
     @Query(sort: \BodyLog.date) private var logs: [BodyLog]
     @State private var adding: [BodyLog] = []
     @State private var deleting: Workout?
+    @State private var addingExercise = false
+    @State private var photo: BodyLog?
+    @State private var folder: PhotoFolder?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let mine = logs.filter { $0.workoutStart == workout.start && $0.photo != nil }
+        let mine = logs.filter { $0.hasPhoto && ($0.workoutStart == workout.start || Calendar.current.isDate($0.date, inSameDayAs: workout.start)) }
         List {
             Section {
                 if !mine.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(mine) { l in
-                                if let d = l.photo, let img = UIImage(data: d) {
-                                    Image(uiImage: img).resizable().scaledToFill().frame(width: 84, height: 112)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                        .overlay(alignment: .bottomLeading) { Text(l.allTags.joined(separator: "·")).font(.caption2.bold()).padding(4).shadow(radius: 2) }
+                            ForEach(PhotosView.folders(mine), id: \.first!.persistentModelID) { g in
+                                Button { if g.count == 1 { photo = g[0] } else { folder = PhotoFolder(photos: g) } } label: {
+                                    Thumb(log: g[0], label: g[0].pose.flatMap { PhysiquePose.named($0)?.name } ?? g[0].allTags.first ?? "")
+                                        .frame(width: 84)
+                                        .overlay(alignment: .topLeading) {
+                                            if g.count > 1 {
+                                                Label("\(g.count)", systemImage: "square.stack.fill").font(.system(size: 10, weight: .bold))
+                                                    .padding(.horizontal, 4).padding(.vertical, 2).background(.black.opacity(0.6), in: Capsule()).padding(4)
+                                            }
+                                        }
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
                 PhotoBatch(added: $adding, workoutStart: workout.start, muscles: workout.sortedEntries.map(\.muscle), showAdded: false)
-            } header: { Text("Photos") }
+            } header: { Text("Best shots that day") }
             if !workout.pump.isEmpty {
                 Section("Pump") {
                     ForEach(workout.pump.keys.sorted(), id: \.self) { m in
@@ -373,19 +437,27 @@ struct WorkoutSummary: View {
                 }
             }
             ForEach(workout.sortedEntries) { e in
-                Section(e.exerciseName) {
-                    ForEach(e.sortedSets.filter(\.done)) { s in
-                        HStack {
-                            Text(s.kind == "R" ? "Set \(s.order + 1)" : SetKind(rawValue: s.kind)?.title ?? s.kind)
-                            Spacer()
-                            Text("\(fmtWeight(s.weight)) × \(s.reps) @ RIR \(s.rir)").monospacedDigit()
-                            if let r = s.restTaken { Text(fmtTime(r)).font(.caption).foregroundStyle(.secondary).frame(width: 44) }
-                        }
+                Section {
+                    ForEach(Array(e.sortedSets.filter(\.done).enumerated()), id: \.element.id) { i, s in
+                        PastSetRow(set: s, number: i + 1)
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) { Store.delete(s, ctx) } label: { Label("Delete", systemImage: "trash") }
+                            }
                     }
-                }
+                    Button { Store.addPastSet(to: e, ctx) } label: { Label("Add set", systemImage: "plus") }.font(.subheadline)
+                } header: { Text(e.exerciseName) }
             }
+            Section {
+                Button { addingExercise = true } label: { Label("Add exercise", systemImage: "plus") }
+            } footer: { Text("Tap a weight or rep count to fix it. Swipe left on a set to delete it.") }
         }
         .navigationTitle(workout.name)
+        .sheet(isPresented: $addingExercise) {
+            ExercisePicker { ex in Store.addPastExercise(ex, to: workout, ctx) }
+        }
+        .sheet(item: $photo) { PhotoDetailSheet(log: $0) }
+        .sheet(item: $folder) { PhotoFolderSheet(folder: $0) }
+        .onDisappear { try? ctx.save() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(role: .destructive) { deleting = workout } label: { Image(systemName: "trash") }.accessibilityLabel("Delete workout")
@@ -402,7 +474,7 @@ struct CompareSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let ps = logs.filter { $0.allTags.contains(tag) && $0.photo != nil }
+        let ps = logs.filter { $0.allTags.contains(tag) && $0.hasPhoto }
         NavigationStack {
             VStack(spacing: 12) {
                 Picker("Body part", selection: $tag) { ForEach(PhotoTag.all, id: \.self) { Text($0) } }.pickerStyle(.menu)
@@ -516,5 +588,22 @@ struct Sparkline: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// One logged set in a past workout, editable in place.
+struct PastSetRow: View {
+    @Bindable var set: SetLog
+    let number: Int
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(set.kind == SetKind.regular.rawValue ? "Set \(number)" : SetKind(rawValue: set.kind)?.title ?? set.kind)
+            Spacer()
+            TextField("lbs", value: $set.weight, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 64)
+            Text("×").foregroundStyle(.secondary)
+            TextField("reps", value: $set.reps, format: .number).keyboardType(.numberPad).frame(width: 40)
+            Text("RIR \(set.rir)").font(.caption).foregroundStyle(.secondary)
+        }
+        .monospacedDigit()
     }
 }

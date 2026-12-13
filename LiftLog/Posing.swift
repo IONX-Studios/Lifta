@@ -226,6 +226,9 @@ struct PoseExample: View {
         "side": side.merging(["le": (48, 50), "lw": (48, 70), "re": (52, 50), "rw": (52, 70)]) { $1 },
         "back-double": ["le": (20, 30), "lw": (24, 12), "re": (80, 30), "rw": (76, 12)],
         "back": ["le": (28, 50), "lw": (26, 70), "re": (72, 50), "rw": (74, 70)],
+        "back-spread": ["le": (22, 46), "lw": (40, 68), "re": (78, 46), "rw": (60, 68)],
+        "back-victory": ["le": (24, 14), "lw": (14, 0), "re": (76, 14), "rw": (86, 0)],
+        "front-victory": ["le": (24, 14), "lw": (14, 0), "re": (76, 14), "rw": (86, 0)],
     ]
 
     var body: some View {

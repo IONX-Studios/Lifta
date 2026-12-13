@@ -263,8 +263,18 @@ struct WorkoutView: View {
                     bg
                 })
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove", systemImage: "trash") }
-                        Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
+                        Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Delete", systemImage: "trash") }
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { focusAt = FocusStart(uid: e.uid) } label: { Label("Edit", systemImage: "pencil") }.tint(.blue)
+                        if let easy = Progressions.easier(than: e.exerciseName), let ex = Store.library(ctx)[easy] {
+                            Button { Store.swap(e, to: ex, always: false, gym: gyms.current(gymName), goal: goal, ctx) } label: {
+                                Label("Easier", systemImage: "arrow.down")
+                            }
+                            .tint(.green)
+                        } else {
+                            Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
+                        }
                     }
             }
             .onMove { from, to in

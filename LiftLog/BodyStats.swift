@@ -233,6 +233,7 @@ struct BodyStatsSheet: View {
     @AppStorage(Prefs.birthYear) private var birthYear = 0
     @AppStorage(Prefs.sex) private var sexRaw = Sex.male.rawValue
     @AppStorage(Prefs.height) private var height = ""
+    @AppStorage(Prefs.profileName) private var name = ""
     @AppStorage(Prefs.trainingYears) private var trainingYears = 0.0
     @AppStorage(Prefs.bodyFat) private var bodyFat = 0.0
     @AppStorage(Prefs.photoBF) private var photoBF = 0.0
@@ -245,6 +246,7 @@ struct BodyStatsSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    HStack { Text("Name"); Spacer(); TextField("Your name", text: $name).multilineTextAlignment(.trailing).textInputAutocapitalization(.words) }
                     HStack { Text("Age"); Spacer(); TextField("—", value: $age, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 80) }
                     Picker("Sex", selection: $sexRaw) { Text("Male").tag(Sex.male.rawValue); Text("Female").tag(Sex.female.rawValue) }
                     HStack {
@@ -318,11 +320,11 @@ struct BodyStatsSheet: View {
         if let age, (10...100).contains(age) { birthYear = Calendar.current.component(.year, from: .now) - age }
         if let weight, weight != logs.last(where: { $0.weight != nil })?.weight {
             ctx.insert(BodyLog(weight: weight, photo: nil))
-            HealthSync.save(weight: weight)
         }
         for (n, v) in tape where v != measures.last(where: { $0.name == n })?.value { ctx.insert(Measurement(name: n, value: v)) }
         bodyFat = manual ?? 0
         try? ctx.save()
+        HealthSync.syncAll(ctx)
         dismiss()
     }
 }
@@ -334,7 +336,7 @@ struct PhotoMatchView: View {
     @AppStorage(Prefs.photoBFSpread) private var spread = 0.0
 
     var body: some View {
-        let latest = logs.first { $0.photo != nil && ($0.allTags.contains("Front") || $0.allTags.contains("Chest")) } ?? logs.first { $0.photo != nil }
+        let latest = logs.first { $0.hasPhoto && ($0.allTags.contains("Front") || $0.allTags.contains("Chest")) } ?? logs.first { $0.hasPhoto }
         List {
             if let l = latest, let d = l.photo, let img = UIImage(data: d) {
                 Section {

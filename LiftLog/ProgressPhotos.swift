@@ -12,14 +12,16 @@ struct PhotosView: View {
     @State private var linking = false
     @State private var detail: BodyLog?
     @AppStorage("photoColumns") private var cols = 3
-    @State private var pinchBase: CGFloat = 1
+    @State private var zoom: CGFloat = 1
+    @State private var zoomBase: Int?
+    @State private var folder: PhotoFolder?
     @Environment(\.modelContext) private var ctx
 
     /// Photos-app style zoom levels, photos per row.
     static let zoomSteps = [1, 3, 5, 10, 15, 20]
 
     private var photos: [BodyLog] {
-        logs.filter { $0.photo != nil && (filter == "All" || (filter == "Review" ? $0.needsReview : PhotoTag.matches($0.allTags, filter))) }
+        logs.filter { $0.hasPhoto && (filter == "All" || (filter == "Review" ? $0.needsReview : PhotoTag.matches($0.allTags, filter))) }
     }
 
     var body: some View {
@@ -35,7 +37,7 @@ struct PhotosView: View {
                 } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 .accessibilityLabel("Album options")
             }
-            let review = logs.filter { $0.needsReview && $0.photo != nil }
+            let review = logs.filter { $0.needsReview && $0.hasPhoto }
             if !review.isEmpty && filter != "Review" {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -71,12 +73,19 @@ struct PhotosView: View {
             switch mode {
             case .timeline: timeline
             case .compare: CompareView(tag: filter == "All" ? "Front" : filter, photos: photos)
-            case .best: BestView(photos: logs.filter { $0.photo != nil }) { detail = $0 }
+            case .best: BestView(photos: logs.filter(\.hasPhoto)) { detail = $0 }
             }
         }
         .sheet(isPresented: $adding) { AddPhotosSheet() }
         .sheet(isPresented: $linking) { AlbumPickerSheet() }
         .sheet(item: $detail) { PhotoDetailSheet(log: $0) }
+    }
+
+    /// One tile per pose per day: same-pose shots from one day stack into a folder showing the best one.
+    static func folders(_ ps: [BodyLog]) -> [[BodyLog]] {
+        let groups = Dictionary(grouping: ps) { $0.pose ?? $0.allTags.first ?? "Photo" }
+        return groups.values.map { g in g.sorted { ($0.starred ? 1 : 0, $0.score, $0.date) > ($1.starred ? 1 : 0, $1.score, $1.date) } }
+            .sorted { ($0.first?.date ?? .distantPast) > ($1.first?.date ?? .distantPast) }
     }
 
     @ViewBuilder private var timeline: some View {
@@ -86,38 +95,83 @@ struct PhotosView: View {
             Text(filter == "All" ? "No progress photos yet. Tap Add to take some or bring in old ones." : "No \(filter.lowercased()) photos yet.")
                 .foregroundStyle(.secondary).card()
         }
-        ForEach(days, id: \.key) { day, ps in
-            let w = workouts.first { cal.isDate($0.start, inSameDayAs: day) }
-            let weight = logs.first { $0.weight != nil && cal.isDate($0.date, inSameDayAs: day) }?.weight
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(([day.formatted(date: .abbreviated, time: .omitted)] + [w?.name, weight.map { "\(fmtWeight($0)) lbs" }].compactMap { $0 })
-                        .joined(separator: " · ").uppercased())
-                    Spacer()
-                    Text("\(ps.count)")
-                }
-                .font(.footnote).foregroundStyle(.secondary)
-                let gap: CGFloat = cols >= 10 ? 1 : cols >= 5 ? 3 : 6
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: cols), spacing: gap) {
-                    ForEach(ps) { l in
-                        Button { detail = l } label: { Thumb(log: l, compact: cols >= 5, corner: cols >= 10 ? 1 : cols >= 5 ? 4 : 10) }.buttonStyle(.plain)
+        let gap: CGFloat = cols >= 10 ? 1 : cols >= 5 ? 3 : 6
+        LazyVStack(alignment: .leading, spacing: 14) {
+            ForEach(days, id: \.key) { day, ps in
+                let w = workouts.first { cal.isDate($0.start, inSameDayAs: day) }
+                let weight = logs.first { $0.weight != nil && cal.isDate($0.date, inSameDayAs: day) }?.weight
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(([day.formatted(date: .abbreviated, time: .omitted)] + [w?.name, weight.map { "\(fmtWeight($0)) lbs" }].compactMap { $0 })
+                            .joined(separator: " · ").uppercased())
+                        Spacer()
+                        Text("\(ps.count)")
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: cols), spacing: gap) {
+                        ForEach(Self.folders(ps), id: \.first!.persistentModelID) { g in
+                            Button { if g.count == 1 { detail = g[0] } else { folder = PhotoFolder(photos: g) } } label: {
+                                Thumb(log: g[0], compact: cols >= 5, corner: cols >= 10 ? 1 : cols >= 5 ? 4 : 10)
+                                    .overlay(alignment: .topLeading) {
+                                        if g.count > 1 {
+                                            Label("\(g.count)", systemImage: "square.stack.fill").font(.system(size: cols >= 10 ? 7 : 10, weight: .bold))
+                                                .labelStyle(.titleAndIcon).padding(.horizontal, 4).padding(.vertical, 2)
+                                                .background(.black.opacity(0.6), in: Capsule()).padding(cols >= 10 ? 1 : 4)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
             }
         }
+        // Photos-style zoom: the grid scales live under your fingers and snaps to the nearest size when you let go.
+        .scaleEffect(zoom, anchor: .top)
         .contentShape(Rectangle())
         .simultaneousGesture(
-            MagnifyGesture()
+            MagnifyGesture(minimumScaleDelta: 0.01)
                 .onChanged { v in
-                    // Spread fingers: fewer, bigger photos. Pinch in: more per row. One step per ~30% of pinch.
-                    let r = v.magnification / pinchBase
-                    guard r > 1.3 || r < 0.77, let i = Self.zoomSteps.firstIndex(of: cols) ?? Self.zoomSteps.firstIndex(of: 3) else { return }
-                    let j = min(max(i + (r > 1 ? -1 : 1), 0), Self.zoomSteps.count - 1)
-                    pinchBase = v.magnification
-                    if Self.zoomSteps[j] != cols { withAnimation(.snappy) { cols = Self.zoomSteps[j] } }
+                    if zoomBase == nil { zoomBase = cols }
+                    let desired = Double(zoomBase ?? cols) / Double(v.magnification)
+                    let snap = Self.zoomSteps.min { abs(Foundation.log(Double($0) / desired)) < abs(Foundation.log(Double($1) / desired)) } ?? cols
+                    if snap != cols { withAnimation(.snappy(duration: 0.18)) { cols = snap } }
+                    zoom = CGFloat(min(max(Double(cols) / desired, 0.75), 1.35))
                 }
-                .onEnded { _ in pinchBase = 1 }
+                .onEnded { _ in
+                    zoomBase = nil
+                    withAnimation(.spring(duration: 0.25)) { zoom = 1 }
+                }
         )
+        .sheet(item: $folder) { f in PhotoFolderSheet(folder: f) }
+    }
+}
+
+struct PhotoFolder: Identifiable {
+    let id = UUID()
+    let photos: [BodyLog]
+}
+
+/// Every shot of one pose from one day.
+struct PhotoFolderSheet: View {
+    let folder: PhotoFolder
+    @State private var detail: BodyLog?
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(folder.photos) { l in
+                        Button { detail = l } label: { Thumb(log: l) }.buttonStyle(.plain)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(folder.photos.first.map { l in l.pose.flatMap { PhysiquePose.named($0)?.name } ?? l.allTags.first ?? "Photos" } ?? "Photos")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(item: $detail) { PhotoDetailSheet(log: $0) }
+        }
     }
 }
 
@@ -131,10 +185,7 @@ struct Thumb: View {
         Color(.tertiarySystemFill)
             .aspectRatio(3 / 4, contentMode: .fit)
             .overlay {
-                // ponytail: decodes the full photo per tile; cache thumbnails if zoomed-out scrolling stutters.
-                if let d = log.photo, let img = UIImage(data: d)?.preparingThumbnail(of: compact ? CGSize(width: 120, height: 160) : CGSize(width: 300, height: 400)) {
-                    Image(uiImage: img).resizable().scaledToFill()
-                }
+                if let img = Thumbs.image(log) { Image(uiImage: img).resizable().scaledToFill() }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner))
             .overlay(alignment: .bottomLeading) {
@@ -343,5 +394,36 @@ struct AddPhotosSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { try? ctx.save(); dismiss() } }
             }
         }
+    }
+}
+
+/// Small cached JPEGs for photo grids. Full photos are only loaded when you open one.
+@MainActor enum Thumbs {
+    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 600; return c }()
+
+    nonisolated static func make(_ data: Data) -> Data? {
+        UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 360, height: 480))?.jpegData(compressionQuality: 0.7)
+    }
+
+    static func image(_ log: BodyLog) -> UIImage? {
+        let key = "\(log.persistentModelID.hashValue)" as NSString
+        if let img = cache.object(forKey: key) { return img }
+        guard let d = log.thumb ?? log.photo.flatMap(make), let img = UIImage(data: d) else { return nil }
+        cache.setObject(img, forKey: key)
+        return img
+    }
+
+    /// Gives photos saved by older versions a thumbnail and the hasPhoto flag, a few at a time.
+    static func backfill(_ ctx: ModelContext) async {
+        let d = FetchDescriptor<BodyLog>(predicate: #Predicate { !$0.hasPhoto })
+        let todo = (try? ctx.fetch(d)) ?? []
+        for (i, l) in todo.enumerated() {
+            if let p = l.photo {
+                l.thumb = await Task.detached(priority: .utility) { make(p) }.value
+                l.hasPhoto = true
+            }
+            if i % 20 == 19 { try? ctx.save(); await Task.yield() }
+        }
+        if !todo.isEmpty { try? ctx.save() }
     }
 }

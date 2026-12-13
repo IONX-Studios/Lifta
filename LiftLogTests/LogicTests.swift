@@ -334,23 +334,37 @@ final class DuoLogicTests: XCTestCase {
 final class RanksAndPlansTests: XCTestCase {
     private let day: TimeInterval = 86_400
 
-    func testRankTiersAndDivisions() {
-        XCTAssertEqual(Rank(score: 0.2).title, "Iron II")
-        XCTAssertEqual(Rank(score: 0.70).title, "Gold III")
-        XCTAssertEqual(Rank(score: 0.84).title, "Gold I")
-        XCTAssertEqual(Rank(score: 1.0).title, "Diamond III")
-        XCTAssertEqual(Rank(score: 2.0).title, "Titan")
-        let r = Rank(score: 0.75) // Gold: 0.70–0.85, divisions every 0.05
+    func testRankTiersAreWorldPercentiles() {
+        XCTAssertEqual(Rank(score: 0.10).title, "Iron II")
+        XCTAssertEqual(Rank(score: 0.62).title, "Gold III")
+        XCTAssertEqual(Rank(score: 0.74).title, "Gold I")
+        XCTAssertEqual(Rank(score: 0.995).title, "Titan")
+        let r = Rank(score: 0.67) // Gold: top 40% to top 25%, divisions every 5 points
         XCTAssertEqual(r.title, "Gold II")
-        XCTAssertEqual(Rank.nextScore(after: r)!, 0.80, accuracy: 0.0001)
+        XCTAssertEqual(Rank.nextScore(after: r)!, 0.70, accuracy: 0.0001)
+        XCTAssertEqual(Rank(score: 0.88).topText, "Top 12%")
+        XCTAssertEqual(Rank(score: 0.995).topText, "Top 0.5%")
     }
 
-    func testBenchRankForAdvancedMan() {
-        // 180 lb man, 270 lb bench max = 1.5× bodyweight = the "advanced" standard = Diamond III.
+    func testAdvancedBenchIsNearTheWorldsTop() {
+        // 180 lb man, 270 lb bench max = 1.5× bodyweight: about the top 1–2% of men his size.
         let ranks = Ranking.ranks(best: ["Barbell Bench Press": 270], holds: [:], bodyweight: 180, sex: .male)
-        XCTAssertEqual(ranks[.chest]?.title, "Diamond III")
+        XCTAssertEqual(ranks[.chest]?.tier, .champion)
         XCTAssertNil(ranks[.legs], "no leg lifts logged")
         XCTAssertNil(Ranking.overall(ranks), "overall needs 3 groups")
+        // The median man his size ranks at the 50th percentile.
+        let median = Ranking.median(Ranking.bench, bodyweight: 180, sex: .male, age: 30)
+        XCTAssertEqual(Ranking.percentile(median, median: median), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(Ranking.value(atPercentile: 0.5, median: median), median, accuracy: 0.01)
+    }
+
+    func testAgeAndBodyweightChangeTheComparison() {
+        let lift = ["Barbell Bench Press": 200.0]
+        let young = Ranking.ranks(best: lift, holds: [:], bodyweight: 180, sex: .male, age: 30)[.chest]!.score
+        let older = Ranking.ranks(best: lift, holds: [:], bodyweight: 180, sex: .male, age: 60)[.chest]!.score
+        let heavier = Ranking.ranks(best: lift, holds: [:], bodyweight: 260, sex: .male, age: 30)[.chest]!.score
+        XCTAssertGreaterThan(older, young, "the same lift is rarer at 60")
+        XCTAssertLessThan(heavier, young, "the same lift is more common for heavier men")
     }
 
     func testWomenUseLowerStandards() {
@@ -363,12 +377,12 @@ final class RanksAndPlansTests: XCTestCase {
         let bw = 180.0
         let e1 = Ranking.e1RM(weight: Ranking.load(exercise: "Push-up", weight: 0, bodyweight: bw), reps: 30)
         let chest = Ranking.ranks(best: ["Push-up": e1], holds: [:], bodyweight: bw, sex: .male)[.chest]!
-        XCTAssertLessThanOrEqual(chest.tier, .gold)
+        XCTAssertLessThanOrEqual(chest.tier, .platinum)
         XCTAssertGreaterThanOrEqual(chest.tier, .bronze)
     }
 
     func testCoreRankFromHolds() {
-        XCTAssertEqual(Ranking.ranks(best: [:], holds: ["Hollow Body Hold": 60], bodyweight: 180, sex: .male)[.core]?.tier, .diamond)
+        XCTAssertEqual(Ranking.ranks(best: [:], holds: ["Hollow Body Hold": 60], bodyweight: 180, sex: .male)[.core]?.tier, .champion)
         XCTAssertEqual(Ranking.ranks(best: [:], holds: ["Plank": 60], bodyweight: 180, sex: .male)[.core]?.tier, .iron)
     }
 
@@ -468,5 +482,28 @@ final class PoseFixTests: XCTestCase {
     func testSideChestNeedsChestTowardCamera() {
         XCTAssertEqual(PoseScore.read(side(face: 0.9))?.label, "side-chest")
         XCTAssertEqual(PoseScore.read(side(face: 0.1))?.label, "side-other", "turned away: the chest doesn't show")
+    }
+}
+
+final class VictoryPoseTests: XCTestCase {
+    // Facing away: shoulders and hips seen, no face.
+    private func back(_ arms: [String: PoseScore.Joint]) -> [String: PoseScore.Joint] {
+        ["left_shoulder_1_joint": (0.32, 0.66, 0.9), "right_shoulder_1_joint": (0.68, 0.66, 0.9),
+         "left_upLeg_joint": (0.42, 0.22, 0.6), "right_upLeg_joint": (0.58, 0.22, 0.6)].merging(arms) { $1 }
+    }
+
+    func testBackVictoryIsNotBackDoubleBiceps() {
+        let victory = PoseScore.read(back(["left_forearm_joint": (0.22, 0.85, 0.9), "right_forearm_joint": (0.78, 0.85, 0.9),
+                                           "left_hand_joint": (0.14, 0.97, 0.9), "right_hand_joint": (0.86, 0.97, 0.9)]))
+        XCTAssertEqual(victory?.label, "back-victory")
+        let double = PoseScore.read(back(["left_forearm_joint": (0.18, 0.68, 0.9), "right_forearm_joint": (0.82, 0.68, 0.9),
+                                          "left_hand_joint": (0.20, 0.90, 0.9), "right_hand_joint": (0.80, 0.90, 0.9)]))
+        XCTAssertEqual(double?.label, "back-double")
+    }
+
+    func testBackLatSpread() {
+        let spread = PoseScore.read(back(["left_forearm_joint": (0.20, 0.45, 0.9), "right_forearm_joint": (0.80, 0.45, 0.9),
+                                          "left_hand_joint": (0.34, 0.24, 0.9), "right_hand_joint": (0.66, 0.24, 0.9)]))
+        XCTAssertEqual(spread?.label, "back-spread")
     }
 }

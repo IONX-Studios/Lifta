@@ -31,6 +31,8 @@ extension Store {
             b.pose = p.pose
             b.assetID = p.assetID
             b.needsReview = needsReview
+            b.hasPhoto = true
+            b.thumb = Thumbs.make(p.data)
             b.workoutStart = workoutStart ?? finished.first { Calendar.current.isDate($0.start, inSameDayAs: p.date) }?.start
             ctx.insert(b)
             return b

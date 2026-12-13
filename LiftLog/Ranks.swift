@@ -1,15 +1,15 @@
 import Foundation
 
-// Ranked: strength relative to bodyweight per muscle group, plus an overall rank. Free for everyone.
-// Pure rules here (tested in LogicTests); the screen is RanksView.
+// Ranked: where your strength sits in the world for your age, sex and bodyweight (a percentile), per muscle group
+// and overall. Every tier is a percentile band. Pure rules here (tested in LogicTests); the screen is RanksView.
 
 enum RankTier: Int, CaseIterable, Comparable {
     case iron, bronze, silver, gold, platinum, diamond, champion, titan
     static func < (a: RankTier, b: RankTier) -> Bool { a.rawValue < b.rawValue }
 
     var name: String { String(describing: self).capitalized }
-    /// Lower bound, as a fraction of the "advanced" standard for your sex and bodyweight.
-    var floor: Double { [0, 0.40, 0.55, 0.70, 0.85, 1.00, 1.15, 1.30][rawValue] }
+    /// Lower bound as a world percentile (0–1) for your age, sex and bodyweight: Gold is the top 40%, Titan the top 1%.
+    var floor: Double { [0, 0.20, 0.40, 0.60, 0.75, 0.88, 0.95, 0.99][rawValue] }
     /// RGB hex for the badge.
     var hex: UInt32 { [0x8B8F98, 0xD08A4E, 0xC9CED6, 0xF5C542, 0x5EEAD4, 0x7DB8FF, 0xC084FC, 0xFF6B4A][rawValue] }
 }
@@ -20,7 +20,14 @@ struct Rank: Equatable {
     let division: Int
     /// 0–1 progress to the next division.
     let progress: Double
+    /// World percentile, 0–1.
     let score: Double
+
+    /// "Top 12%" style text.
+    var topText: String {
+        let top = ((1 - score) * 10_000).rounded() / 100   // two decimals, so 0.88 reads as 12, not 12.0000001
+        return top < 1 ? "Top \(String(format: "%.1f", max(top, 0.1)))%" : "Top \(Int(top.rounded(.up)))%"
+    }
 
     var title: String { division == 0 ? tier.name : "\(tier.name) \(["", "I", "II", "III"][division])" }
 
@@ -105,22 +112,68 @@ enum Ranking {
 
     static func sexFactor(_ s: Standard, sex: Sex) -> Double { sex == .male ? 1 : (s.lower ? 0.75 : 0.6) }
 
-    /// Score (fraction of advanced) for one standard from your best estimated max per exercise.
-    static func score(_ s: Standard, best: [String: Double], bodyweight: Double, sex: Sex) -> Double? {
+    // World model: strength across everyone (lifters or not) is roughly lognormal around a median that depends on
+    // sex, age and bodyweight. "Advanced" lifts sit near the top 1–2%.
+    // ponytail: medians are derived from published strength standards, not a population survey; tune `medianShare` if ranks feel off.
+    /// Spread of the world distribution, in log units.
+    static let spread = 0.35
+    /// The world median as a share of the "advanced" standard.
+    static let medianShare = 0.45
+
+    /// Strength peaks from about 23 to 40, is lower in teens and drops about 1% a year after 40.
+    static func ageFactor(_ age: Int?) -> Double {
+        guard let a = age else { return 1 }
+        switch a {
+        case ..<16: return 0.7
+        case 16..<18: return 0.85
+        case 18..<23: return 0.95
+        case 23..<40: return 1
+        default: return max(0.55, 1 - 0.01 * Double(a - 40))
+        }
+    }
+
+    /// The world's median one-rep max (lbs) for your sex, age and bodyweight. Strength grows with bodyweight^0.67,
+    /// so heavier people lift more in total but less per pound.
+    static func median(_ s: Standard, bodyweight: Double, sex: Sex, age: Int?) -> Double {
+        let ref = sex == .male ? 180.0 : 140.0
+        return s.advanced * sexFactor(s, sex: sex) * medianShare * ref * pow(bodyweight / ref, 0.67) * ageFactor(age)
+    }
+
+    /// Median hold for core (hollow-body seconds).
+    static func coreMedian(sex: Sex, age: Int?) -> Double { coreAdvanced * medianShare * (sex == .male ? 1 : 0.9) * ageFactor(age) }
+
+    /// Share of people (0–1) below `value` when the median is `median`.
+    static func percentile(_ value: Double, median: Double) -> Double {
+        guard value > 0, median > 0 else { return 0 }
+        return 0.5 * erfc(-Foundation.log(value / median) / (spread * 2.0.squareRoot()))
+    }
+
+    /// What you'd need to lift to reach percentile `p`.
+    static func value(atPercentile p: Double, median: Double) -> Double {
+        var lo = -6.0, hi = 6.0
+        for _ in 0..<60 {
+            let mid = (lo + hi) / 2
+            if 0.5 * erfc(-mid / 2.0.squareRoot()) < p { lo = mid } else { hi = mid }
+        }
+        return median * exp(spread * (lo + hi) / 2)
+    }
+
+    /// World percentile for one standard from your best estimated max per exercise.
+    static func score(_ s: Standard, best: [String: Double], bodyweight: Double, sex: Sex, age: Int? = nil) -> Double? {
         guard bodyweight > 0 else { return nil }
         let eq = s.members.compactMap { name, k in best[name].map { $0 * k } }.max()
-        return eq.map { $0 / bodyweight / (s.advanced * sexFactor(s, sex: sex)) }
+        return eq.map { percentile($0, median: median(s, bodyweight: bodyweight, sex: sex, age: age)) }
     }
 
     /// best: exercise → best estimated max (lbs, bodyweight included). holds: exercise → best seconds or reps.
-    static func ranks(best: [String: Double], holds: [String: Double], bodyweight: Double, sex: Sex) -> [RankGroup: Rank] {
+    static func ranks(best: [String: Double], holds: [String: Double], bodyweight: Double, sex: Sex, age: Int? = nil) -> [RankGroup: Rank] {
         var out: [RankGroup: Rank] = [:]
         for (g, standards) in groups {
-            let scores = standards.compactMap { score($0, best: best, bodyweight: bodyweight, sex: sex) }
+            let scores = standards.compactMap { score($0, best: best, bodyweight: bodyweight, sex: sex, age: age) }
             if !scores.isEmpty { out[g] = Rank(score: scores.reduce(0, +) / Double(scores.count)) }
         }
         let core = coreEquivalent.compactMap { name, k in holds[name].map { $0 * k } }.max()
-        if let core { out[.core] = Rank(score: core / coreAdvanced) }
+        if let core { out[.core] = Rank(score: percentile(core, median: coreMedian(sex: sex, age: age))) }
         return out
     }
 

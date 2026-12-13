@@ -146,7 +146,7 @@ struct CameraView: View {
     @State private var item: PhotosPickerItem?
 
     private var lastPhoto: UIImage? {
-        logs.first { $0.allTags.contains(tag) && $0.photo != nil }?.photo.flatMap { UIImage(data: $0) }
+        logs.first { $0.allTags.contains(tag) && $0.hasPhoto }?.photo.flatMap { UIImage(data: $0) }
     }
 
     var body: some View {

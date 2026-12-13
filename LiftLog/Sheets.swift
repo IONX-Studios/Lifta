@@ -322,7 +322,7 @@ struct CheckInSheet: View {
         let lastWeight = logs.first(where: { $0.weight != nil })?.weight
         if let weight, weight != lastWeight || !Calendar.current.isDateInToday(logs.first(where: { $0.weight != nil })?.date ?? .distantPast) {
             ctx.insert(BodyLog(weight: weight, photo: nil))
-            HealthSync.save(weight: weight)
+            HealthSync.syncAll(ctx)
         }
         for (n, v) in measures { ctx.insert(Measurement(name: n, value: v)) }
         if let workout, !pump.isEmpty { workout.pump = pump }
@@ -447,7 +447,7 @@ struct FinishSheet: View {
     private func finish() {
         timer.stop()
         Store.finish(workout, ctx)
-        HealthSync.save(workoutFrom: workout.allSets.compactMap(\.doneAt).min() ?? workout.start, to: workout.end ?? .now)
+        HealthSync.syncAll(ctx)
         Ads.shared.workoutFinished()
         dismiss()
     }

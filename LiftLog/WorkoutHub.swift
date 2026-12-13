@@ -18,9 +18,11 @@ struct WorkoutHub: View {
     @State private var showPrograms = false
     @State private var ads = Ads.shared
     @State private var showAd = false
+    /// A workout you tapped; it takes the big card (with Start) instead of the one due next.
+    @State private var chosen: Plan?
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
-    private var next: Plan? { Store.nextPlan(plans: plans, finished: finished) }
+    private var next: Plan? { chosen.flatMap { c in plans.first { $0.persistentModelID == c.persistentModelID } } ?? Store.nextPlan(plans: plans, finished: finished) }
 
     var body: some View {
         ScrollView {
@@ -129,7 +131,7 @@ struct WorkoutHub: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("NEXT UP").font(.caption.weight(.bold)).tracking(1).foregroundStyle(Color.accent)
+                            Text(chosen == nil ? "NEXT UP" : "SELECTED").font(.caption.weight(.bold)).tracking(1).foregroundStyle(Color.accent)
                             Text(p.name).font(.system(.title3, design: .rounded).bold())
                             Text("\(p.items.count) exercises · \(p.items.reduce(0) { $0 + $1.sets }) sets").font(.caption).foregroundStyle(.secondary)
                         }
@@ -150,7 +152,7 @@ struct WorkoutHub: View {
             if !others.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     ForEach(others) { p in
-                        Button { editing = p } label: {
+                        Button { withAnimation(.snappy) { chosen = p } } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(p.name).font(.subheadline.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
                                 Text(lastDone(p)).font(.caption2).foregroundStyle(.secondary)
@@ -163,7 +165,7 @@ struct WorkoutHub: View {
                         .contextMenu { planMenu(p) }
                     }
                 }
-                Text("Touch and hold a workout to start, share or delete it.").font(.caption2).foregroundStyle(.secondary)
+                Text("Tap a workout to pick it, then Start. Tap the big card to edit; touch and hold to share or delete.").font(.caption2).foregroundStyle(.secondary)
             }
         }
     }
