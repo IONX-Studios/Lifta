@@ -33,13 +33,13 @@ import SwiftUI
         for k in [idKey, nameKey, syncedKey] { UserDefaults.standard.removeObject(forKey: k) }
     }
 
-    /// Creates an album named "LiftLog Progress" and returns its id.
+    /// Creates an album named "Lifta Progress" and returns its id.
     static func createAlbum() async -> String? {
         final class Box: @unchecked Sendable { var id: String? }
         let box = Box()
         do {
             try await PHPhotoLibrary.shared().performChanges {
-                box.id = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "LiftLog Progress").placeholderForCreatedAssetCollection.localIdentifier
+                box.id = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "Lifta Progress").placeholderForCreatedAssetCollection.localIdentifier
             }
         } catch { print("AlbumSync: create album failed: \(error)") }
         return box.id
@@ -134,17 +134,17 @@ struct AlbumPickerSheet: View {
                 Section {
                     Toggle("Import what's already in it", isOn: $importExisting).tint(.red)
                 } footer: {
-                    Text("New photos and videos you add to the album are imported each time you open LiftLog, with suggested muscle tags to check. Videos become their best pose frames; the videos stay in Photos.")
+                    Text("New photos and videos you add to the album are imported each time you open Lifta, with suggested muscle tags to check. Videos become their best pose frames; the videos stay in Photos.")
                 }
                 if busy { HStack { ProgressView(); Text("Importing…").foregroundStyle(.secondary) } }
                 if let note { Text(note).foregroundStyle(.secondary) }
                 Section("Your albums") {
                     Button {
                         Task {
-                            if let id = await AlbumSync.createAlbum() { await pick(id, "LiftLog Progress") }
-                            else { note = "Couldn't create the album. Allow full photo access in Settings › LiftLog." }
+                            if let id = await AlbumSync.createAlbum() { await pick(id, "Lifta Progress") }
+                            else { note = "Couldn't create the album. Allow full photo access in Settings › Lifta." }
                         }
-                    } label: { Label("Create \u{201C}LiftLog Progress\u{201D}", systemImage: "plus") }
+                    } label: { Label("Create \u{201C}Lifta Progress\u{201D}", systemImage: "plus") }
                     ForEach(albums, id: \.id) { a in
                         Button { Task { await pick(a.id, a.name) } } label: {
                             HStack {
@@ -164,7 +164,7 @@ struct AlbumPickerSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
             .task {
                 if await AlbumSync.authorized() { albums = AlbumSync.albums() }
-                else { note = "LiftLog needs photo access to watch an album. Turn it on in Settings › LiftLog › Photos." }
+                else { note = "Lifta needs photo access to watch an album. Turn it on in Settings › Lifta › Photos." }
             }
         }
     }

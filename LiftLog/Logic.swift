@@ -724,3 +724,54 @@ struct PhysiquePose: Identifiable, Equatable {
         return out
     }
 }
+
+// MARK: - Rep counting from a camera
+
+/// Counts reps from joint angles (degrees) streamed from body pose, one stream per joint.
+/// A rep is a full swing: down below 35% of the range seen so far, then back past 65% (counted on the way back).
+/// The joint that moves the most (elbow for presses and curls, knee for squats) is the one that counts.
+struct RepCounter {
+    private struct Track { var lo = Double.infinity, hi = -Double.infinity, low = false, reps = 0 }
+    private var tracks: [String: Track] = [:]
+    /// Smallest swing that counts as movement, so breathing and wobble don't.
+    static let minRange = 35.0
+
+    mutating func add(_ angles: [String: Double]) {
+        for (joint, a) in angles {
+            var t = tracks[joint] ?? Track()
+            t.lo = min(t.lo, a); t.hi = max(t.hi, a)
+            let range = t.hi - t.lo
+            if range >= Self.minRange {
+                let pos = (a - t.lo) / range
+                if pos < 0.35 { t.low = true } else if pos > 0.65 && t.low { t.low = false; t.reps += 1 }
+            }
+            tracks[joint] = t
+        }
+    }
+
+    /// Reps on the joint with the biggest range of motion.
+    var reps: Int { tracks.values.max { ($0.hi - $0.lo) < ($1.hi - $1.lo) }?.reps ?? 0 }
+    /// The joint being counted, for the on-screen hint.
+    var joint: String? { tracks.filter { $0.value.hi - $0.value.lo >= Self.minRange }.max { ($0.value.hi - $0.value.lo) < ($1.value.hi - $1.value.lo) }?.key }
+}
+
+// MARK: - Best progress shot
+
+enum BestShot {
+    struct Candidate { let index: Int; let score: Double; let date: Date; let starred: Bool }
+    /// Bests older than this (counted back from your newest photo) drop out.
+    static let window: TimeInterval = 42 * 86_400
+    /// A shot from your latest session replaces the best if it scores at least this share of it.
+    static let closeEnough = 0.9
+
+    /// Your ★ wins; otherwise the latest session's best shot if it's close enough, else the best in the window.
+    static func pick(_ c: [Candidate], newest: Date) -> Int? {
+        if let s = c.filter(\.starred).max(by: { $0.date < $1.date }) { return s.index }
+        let recent = c.filter { $0.date > newest.addingTimeInterval(-window) }
+        guard let best = recent.max(by: { ($0.score, $0.date) < ($1.score, $1.date) }),
+              let lastDate = recent.map(\.date).max() else { return nil }
+        let lastDay = Calendar.current.startOfDay(for: lastDate)
+        guard let latest = recent.filter({ $0.date >= lastDay }).max(by: { $0.score < $1.score }) else { return best.index }
+        return latest.score >= best.score * closeEnough ? latest.index : best.index
+    }
+}

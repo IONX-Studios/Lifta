@@ -1,4 +1,4 @@
-# LiftLog
+# Lifta (repo: LiftLog)
 
 iPhone gym tracker (SwiftUI + SwiftData, iOS 17+). Built in the cloud — no Mac needed.
 

@@ -264,7 +264,7 @@ struct BodyStatsSheet: View {
                     }
                 } header: { Text("You") } footer: {
                     let h = BodyMath.inches(height).map { "Height reads as \(fmtWeight(($0 * 10).rounded() / 10)) in. " } ?? "Height like 5'10\" or 178 cm. "
-                    Text(h + "Leave Lifting for empty to count from your first LiftLog workout.")
+                    Text(h + "Leave Lifting for empty to count from your first Lifta workout.")
                 }
                 Section {
                     NavigationLink { TapeGuideView(sex: Sex(rawValue: sexRaw) ?? .male) } label: { Label("How to measure, and what to use", systemImage: "ruler") }

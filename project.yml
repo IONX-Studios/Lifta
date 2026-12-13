@@ -18,17 +18,19 @@ targets:
     info:
       path: LiftLog/Info.plist
       properties:
-        CFBundleDisplayName: LiftLog
+        CFBundleDisplayName: Lifta
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: Take progress photos.
+        NSCameraUsageDescription: Take progress photos, count a partner's reps and scan their profile code.
         NSPhotoLibraryUsageDescription: Add progress photos and videos.
         NSLocationWhenInUseUsageDescription: Spot which gym you're at and when you get home.
-        NSLocationAlwaysAndWhenInUseUsageDescription: Switch to your gym when you arrive and ask about your pump when you get home, even with LiftLog closed.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Switch to your gym when you arrive and ask about your pump when you get home, even with Lifta closed.
         NSHealthUpdateUsageDescription: Save your workouts and weigh-ins to Apple Health.
         NSHealthShareUsageDescription: Read your body weight from Apple Health.
         NSSupportsLiveActivities: true
+        NSLocalNetworkUsageDescription: Link with a training partner's phone nearby so you both see the same workout.
+        NSBonjourServices: [_lifta-duo._tcp, _lifta-duo._udp]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios
@@ -41,7 +43,7 @@ targets:
     info:
       path: LiftLogWidget/Info.plist
       properties:
-        CFBundleDisplayName: LiftLog
+        CFBundleDisplayName: Lifta
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

@@ -81,17 +81,17 @@ struct GymSheet: View {
                     Section {
                         Button {
                             Places.shared.here { loc in
-                                guard let loc else { locationNote = "Couldn't get your location. Check Settings › LiftLog › Location."; return }
+                                guard let loc else { locationNote = "Couldn't get your location. Check Settings › Lifta › Location."; return }
                                 g.latitude = loc.coordinate.latitude
                                 g.longitude = loc.coordinate.longitude
                                 try? ctx.save()
                                 Places.shared.refresh()
-                                locationNote = "Saved. LiftLog switches to \(g.name) when you arrive."
+                                locationNote = "Saved. Lifta switches to \(g.name) when you arrive."
                             }
                         } label: { Label(g.latitude == nil ? "I'm at \(g.name) now: save its location" : "Update location to here", systemImage: "location") }
                     } header: { Text("Location") } footer: {
-                        Text(locationNote ?? (g.latitude == nil ? "Save it once and LiftLog spots this gym by GPS. Needs location set to Always."
-                                                               : "Saved. LiftLog switches to \(g.name) when you arrive."))
+                        Text(locationNote ?? (g.latitude == nil ? "Save it once and Lifta spots this gym by GPS. Needs location set to Always."
+                                                               : "Saved. Lifta switches to \(g.name) when you arrive."))
                     }
                     if !g.isBase { calibration(g) }
                 }

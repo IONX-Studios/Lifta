@@ -15,8 +15,7 @@ struct ExercisesView: View {
         let gym = gyms.current(gymName)
         NavigationStack {
             List {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
+                FlowLayout(spacing: 6).callAsFunction {
                         ForEach(["All", "Liked"] + muscleOrder, id: \.self) { m in
                             Button { muscle = m } label: {
                                 Text(m).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
@@ -25,7 +24,6 @@ struct ExercisesView: View {
                             }
                             .buttonStyle(.borderless)
                         }
-                    }
                 }
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 Toggle("Only what \(gym?.name ?? "this gym") has", isOn: $onlyHere)
@@ -45,7 +43,7 @@ struct ExercisesView: View {
                 ForEach(muscleOrder.filter { muscle == "All" || muscle == "Liked" || $0 == muscle }, id: \.self) { m in
                     let xs = all.filter { $0.muscle == m && matches($0) && (muscle != "Liked" || $0.liked) && (!onlyHere || gym?.has($0.equipment) != false) }
                     if !xs.isEmpty {
-                        Section(m) {
+                        Section("\(m) · \(xs.count)") {
                             ForEach(xs) { ex in
                                 NavigationLink { HowToView(exercise: ex) } label: {
                                     HStack {
@@ -53,7 +51,7 @@ struct ExercisesView: View {
                                             HStack(spacing: 4) {
                                                 if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.red) }
                                                 Text(ex.name)
-                                                if ex.isCustom { Text("Custom").font(.caption2.bold()).padding(.horizontal, 5).background(.quaternary, in: Capsule()) }
+                                                if ex.isCustom { Text("YOURS").font(.caption2.bold()).padding(.horizontal, 5).background(.quaternary, in: Capsule()) }
                                             }
                                             Text("\(ex.equipment.isEmpty ? "Bodyweight" : ex.equipment) · rest \(fmtTime(ex.restSeconds))").font(.caption).foregroundStyle(.secondary)
                                         }
@@ -74,7 +72,10 @@ struct ExercisesView: View {
             }
             .searchable(text: $query, prompt: "Search \(all.count) exercises")
             .navigationTitle("Exercises")
-            .toolbar { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("New exercise") }
+            .toolbar {
+                Button { adding = true } label: { Text("+ New exercise").font(.subheadline.bold()) }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.red)
+            }
             .sheet(isPresented: $adding) { NewExerciseSheet() }
         }
     }
@@ -208,7 +209,7 @@ struct HowToView: View {
                     Text("Right weaker").tag(String?.some("Right"))
                 }
             } footer: {
-                Text(exercise.weakSide.map(WeakSide.tip) ?? "If one side can't keep up, mark it and LiftLog reminds you to lead with it and match reps.")
+                Text(exercise.weakSide.map(WeakSide.tip) ?? "If one side can't keep up, mark it and Lifta reminds you to lead with it and match reps.")
             }
             let recent = Store.entries(exercise.name, ctx).filter { $0.workout?.end != nil && $0.sets.contains(where: \.isHard) }
                 .sorted { ($0.workout?.start ?? .distantPast) > ($1.workout?.start ?? .distantPast) }.prefix(5)

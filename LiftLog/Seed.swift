@@ -19,7 +19,9 @@ enum Equipment {
     }
 }
 
-let muscleOrder = ["Chest", "Back", "Shoulders", "Quads", "Hamstrings", "Triceps", "Biceps"]
+/// The big muscles every plan trains; weekly targets are shown for these.
+let majorMuscles = ["Chest", "Back", "Shoulders", "Quads", "Hamstrings", "Triceps", "Biceps"]
+let muscleOrder = majorMuscles + ["Abs", "Obliques", "Forearms", "Grip", "Calves", "Glutes", "Traps", "Adductors", "Neck"]
 
 enum Seed {
     // name, muscle, equipment, rest, compound, pattern
@@ -84,6 +86,45 @@ enum Seed {
         ("Hip Thrust", "Hamstrings", "Barbell", 150, true, "thrust"),
         ("Nordic Curl", "Hamstrings", "", 90, false, "nordic"),
         ("Kettlebell Swing", "Hamstrings", "Kettlebells", 90, true, "hinge"),
+        // Smaller and niche muscles.
+        ("Cable Crunch", "Abs", "Cables", 60, false, "hinge"),
+        ("Hanging Leg Raise", "Abs", "Pull-up bar", 60, false, "legext"),
+        ("Ab Wheel Rollout", "Abs", "", 60, false, "pushup"),
+        ("Decline Sit-up", "Abs", "Flat bench", 60, false, "hinge"),
+        ("Plank", "Abs", "", 45, false, "pushup"),
+        ("Reverse Crunch", "Abs", "", 60, false, "legcurl"),
+        ("Dead Bug", "Abs", "", 45, false, "legext"),
+        ("Captain's Chair Knee Raise", "Abs", "Pull-up bar", 60, false, "dip"),
+        ("Pallof Press", "Obliques", "Cables", 60, false, "press"),
+        ("Cable Woodchopper", "Obliques", "Cables", 60, false, "row"),
+        ("Russian Twist", "Obliques", "", 45, false, "row"),
+        ("Side Plank", "Obliques", "", 45, false, "pushup"),
+        ("Dumbbell Side Bend", "Obliques", "Dumbbells", 60, false, "shrug"),
+        ("Wrist Curl", "Forearms", "Dumbbells", 60, false, "curl"),
+        ("Reverse Wrist Curl", "Forearms", "Dumbbells", 60, false, "curl"),
+        ("Reverse Curl", "Forearms", "EZ bar", 75, false, "curl"),
+        ("Behind-the-Back Wrist Curl", "Forearms", "Barbell", 60, false, "curl"),
+        ("Farmer's Carry", "Forearms", "Dumbbells", 90, true, "shrug"),
+        ("Wrist Roller", "Forearms", "", 60, false, "raise"),
+        ("Plate Pinch", "Grip", "", 60, false, "shrug"),
+        ("Dead Hang", "Grip", "Pull-up bar", 60, false, "pull"),
+        ("Hand Gripper", "Grip", "", 45, false, "curl"),
+        ("Standing Calf Raise", "Calves", "Smith machine", 60, false, "squat"),
+        ("Seated Calf Raise", "Calves", "", 60, false, "legext"),
+        ("Leg Press Calf Raise", "Calves", "Leg press", 60, false, "legext"),
+        ("Single-Leg Calf Raise", "Calves", "Dumbbells", 60, false, "squat"),
+        ("Glute Bridge", "Glutes", "", 60, false, "thrust"),
+        ("Cable Kickback", "Glutes", "Cables", 60, false, "thrust"),
+        ("Hip Abduction", "Glutes", "", 60, false, "legext"),
+        ("Step-up", "Glutes", "Dumbbells", 90, true, "lunge"),
+        ("Barbell Shrug", "Traps", "Barbell", 75, false, "shrug"),
+        ("Cable Shrug", "Traps", "Cables", 75, false, "shrug"),
+        ("Rack Pull", "Traps", "Barbell", 180, true, "hinge"),
+        ("Hip Adduction", "Adductors", "", 60, false, "legext"),
+        ("Copenhagen Plank", "Adductors", "", 45, false, "pushup"),
+        ("Sumo Squat", "Adductors", "Dumbbells", 90, true, "squat"),
+        ("Neck Curl", "Neck", "", 45, false, "curl"),
+        ("Neck Extension", "Neck", "", 45, false, "shrug"),
     ]
 
     struct Template {

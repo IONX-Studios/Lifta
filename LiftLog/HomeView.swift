@@ -205,7 +205,7 @@ struct HomeView: View {
         }
         let weekly = Store.weeklySets(finished)
         let trained = Set(finished.prefix(12).flatMap(\.entries).map(\.muscle))
-        if let low = muscleOrder.filter({ trained.contains($0) }).min(by: { weekly[$0, default: 0] < weekly[$1, default: 0] }),
+        if let low = majorMuscles.filter({ trained.contains($0) }).min(by: { weekly[$0, default: 0] < weekly[$1, default: 0] }),
            weekly[low, default: 0] < goal.weeklySets / 2 {
             r.append(Suggestion(icon: "exclamationmark.triangle", tint: .orange, title: "\(low) is behind this week",
                                 detail: "\(weekly[low, default: 0]) of \(goal.weeklySets) hard sets") { tab = .plans })

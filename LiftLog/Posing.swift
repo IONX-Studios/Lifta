@@ -87,7 +87,7 @@ struct PoseSessionView: View {
         ZStack {
             CameraPreview(session: rec.session).ignoresSafeArea()
             if rec.denied {
-                Text("Camera access is off. Turn it on in Settings › LiftLog › Camera.").padding().background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                Text("Camera access is off. Turn it on in Settings › Lifta › Camera.").padding().background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
             }
             VStack(spacing: 10) {
                 HStack {

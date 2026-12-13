@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 
 @Model final class Gym {
@@ -87,6 +88,10 @@ import SwiftData
     var feedbackGiven: [String] = []
     /// Post-workout pump rating per muscle, 1–5.
     var pump: [String: Int] = [:]
+    /// Partner logged on this phone (their sets are PartnerSets on each entry).
+    var partnerUID: String?
+    /// Trained with someone (on this phone or a linked one); rests here run long, so they don't shape rest suggestions.
+    var duo: Bool = false
     @Relationship(deleteRule: .cascade, inverse: \WorkoutExercise.workout) var entries: [WorkoutExercise] = []
 
     init(name: String, gymName: String, planName: String?) {
@@ -99,19 +104,23 @@ import SwiftData
     var sortedEntries: [WorkoutExercise] { entries.sorted { $0.order < $1.order } }
     var allSets: [SetLog] { entries.flatMap(\.sets) }
     /// The exercise you're on: the next superset partner, else the one you last logged, else the first with sets left.
-    var currentEntry: WorkoutExercise? {
+    var currentEntry: WorkoutExercise? { current(done: { $0.sets.compactMap(\.doneAt) }, left: { $0.currentSet != nil }) }
+    /// The same for the partner logged on this phone.
+    var partnerEntry: WorkoutExercise? { current(done: { $0.partnerSets.compactMap(\.doneAt) }, left: { $0.partnerCurrent != nil }) }
+
+    private func current(done: (WorkoutExercise) -> [Date], left: (WorkoutExercise) -> Bool) -> WorkoutExercise? {
         let list = sortedEntries
-        func lastDone(_ e: WorkoutExercise) -> Date { e.sets.compactMap(\.doneAt).max() ?? .distantPast }
+        func lastDone(_ e: WorkoutExercise) -> Date { done(e).max() ?? .distantPast }
         guard let last = list.max(by: { lastDone($0) < lastDone($1) }), lastDone(last) > .distantPast else {
-            return list.first { $0.currentSet != nil }
+            return list.first(where: left)
         }
         if last.superset != 0 {
             let group = list.filter { $0.superset == last.superset }
             if let i = group.firstIndex(where: { $0 === last }) {
-                for k in 1...group.count where group[(i + k) % group.count].currentSet != nil { return group[(i + k) % group.count] }
+                for k in 1...group.count where left(group[(i + k) % group.count]) { return group[(i + k) % group.count] }
             }
         }
-        return last.currentSet != nil ? last : list.first { $0.currentSet != nil }
+        return left(last) ? last : list.first(where: left)
     }
     var minutes: Int { activeMinutes(allSets.compactMap(\.doneAt), start: start, end: end) }
     var doneSets: Int { allSets.filter(\.done).count }
@@ -131,6 +140,7 @@ import SwiftData
     var superset: Int = 0
     var uid: String = UUID().uuidString
     @Relationship(deleteRule: .cascade, inverse: \SetLog.entry) var sets: [SetLog] = []
+    @Relationship(deleteRule: .cascade, inverse: \PartnerSet.entry) var partnerSets: [PartnerSet] = []
     var workout: Workout?
 
     init(_ ex: Exercise, order: Int) {
@@ -145,6 +155,8 @@ import SwiftData
     var sortedSets: [SetLog] { sets.sorted { $0.order < $1.order } }
     var currentSet: SetLog? { sortedSets.first { !$0.done && !$0.skipped } }
     var isComplete: Bool { !sets.isEmpty && currentSet == nil }
+    var sortedPartnerSets: [PartnerSet] { partnerSets.sorted { $0.order < $1.order } }
+    var partnerCurrent: PartnerSet? { sortedPartnerSets.first { !$0.done } }
 }
 
 enum SetKind: String, CaseIterable, Identifiable {
@@ -184,6 +196,57 @@ enum SetKind: String, CaseIterable, Identifiable {
     }
 
     var isHard: Bool { done && kind != SetKind.warmup.rawValue }
+}
+
+/// What the big set controls edit: your sets and a partner's.
+protocol LoggableSet: AnyObject, Observable {
+    var weight: Double { get set }
+    var reps: Int { get set }
+    var rir: Int { get set }
+    var prevText: String { get }
+}
+extension SetLog: LoggableSet {}
+extension PartnerSet: LoggableSet {}
+
+/// Someone you train with. Guests live only on this phone; scanned ones carry their own Lifta profile id.
+@Model final class Partner {
+    var name: String
+    var uid: String = UUID().uuidString
+    /// Their Lifta profile id, from scanning the code on their phone.
+    var linkedID: String?
+    var created: Date = Date.now
+
+    init(name: String, linkedID: String? = nil) {
+        self.name = name
+        self.linkedID = linkedID
+    }
+}
+
+/// A partner's set, attached to the same exercise in your workout.
+@Model final class PartnerSet {
+    var partnerUID: String
+    var exerciseName: String
+    var order: Int
+    var weight: Double
+    var reps: Int
+    var rir: Int
+    var done: Bool = false
+    var doneAt: Date?
+    /// Seconds the partner rested before this set.
+    var restTaken: Int?
+    var prevText: String = "—"
+    var uid: String = UUID().uuidString
+    var entry: WorkoutExercise?
+
+    init(partnerUID: String, exerciseName: String, order: Int, weight: Double, reps: Int, rir: Int, prevText: String = "—") {
+        self.partnerUID = partnerUID
+        self.exerciseName = exerciseName
+        self.order = order
+        self.weight = weight
+        self.reps = reps
+        self.rir = rir
+        self.prevText = prevText
+    }
 }
 
 @Model final class BodyLog {
@@ -268,6 +331,8 @@ enum Prefs {
     static let photoBF = "photoBF"               // midpoint of the matched photo range
     static let photoBFSpread = "photoBFSpread"
     static let planMode = "planMode"
+    static let profileID = "profileID"     // this phone's Lifta profile, shown as a QR code to partners
+    static let profileName = "profileName"
 }
 
 extension Array where Element == Gym {

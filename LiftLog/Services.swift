@@ -12,12 +12,15 @@ import UserNotifications
     static let container: ModelContainer = {
         do {
             return try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self,
-                                      WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self)
+                                      WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self,
+                                      Partner.self, PartnerSet.self)
         } catch {
             fatalError("Could not open the LiftLog database: \(error)")
         }
     }()
     static let timer = RestTimer()
+    /// Rest for the partner logged on this phone, kept apart so one person's set doesn't reset the other's rest.
+    static let partnerTimer = RestTimer(key: "rest.partner")
 
     static var active: Workout? {
         var d = FetchDescriptor<Workout>(predicate: #Predicate { $0.end == nil }, sortBy: [SortDescriptor(\.start, order: .reverse)])
@@ -95,7 +98,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
             let name = String(id.dropFirst(4))
             UserDefaults.standard.set(name, forKey: Prefs.gym)
             guard AppState.active == nil, (recent?.end).map({ Date.now.timeIntervalSince($0) > 3 * 3600 }) ?? true else { return }
-            notify("gym", "You're at \(name)", "LiftLog switched to \(name) and its machine weights.")
+            notify("gym", "You're at \(name)", "Lifta switched to \(name) and its machine weights.")
         } else if id == "home", let w = recent, let end = w.end, Date.now.timeIntervalSince(end) < 5 * 3600, w.pump.isEmpty {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["checkin"])
             notify("home-checkin", "You're home. How was the pump?", "Rate today's pump and add your weight and photos.", checkIn: true)
@@ -200,7 +203,7 @@ enum HealthSync {
 
 struct LogSetIntent: AppIntent {
     static var title: LocalizedStringResource = "Log a set"
-    static var description = IntentDescription("Logs the weight and reps of your current set in LiftLog.")
+    static var description = IntentDescription("Logs the weight and reps of your current set in Lifta.")
     @Parameter(title: "Weight", description: "Pounds", requestValueDialog: "What weight?") var weight: Double
     @Parameter(title: "Reps", requestValueDialog: "How many reps?") var reps: Int
 
@@ -238,17 +241,22 @@ enum Backup {
     struct PlanRow: Codable { let name: String, items: [String] }
     struct File: Codable { let exported: Date, workouts: [WorkoutRow], body: [BodyRow], measurements: [MeasureRow], plans: [PlanRow], customExercises: [String] }
 
+    /// One workout as a backup row; `sets` gives each exercise's sets, nil leaves the exercise out.
+    @MainActor static func row(_ w: Workout, pump: [String: Int], sets: (WorkoutExercise) -> [SetRow]?) -> WorkoutRow {
+        WorkoutRow(name: w.name, start: w.start, end: w.end, gym: w.gymName, plan: w.planName, pump: pump,
+                   exercises: w.sortedEntries.compactMap { e in
+                       sets(e).map { ExerciseRow(name: e.exerciseName, muscle: e.muscle, equipment: e.equipment, sets: $0) }
+                   })
+    }
+
     /// Writes everything except photo pixels to a JSON file and returns its URL.
     @MainActor static func write(_ ctx: ModelContext) throws -> URL {
         let f = File(
             exported: .now,
             workouts: Store.all(Workout.self, ctx).sorted { $0.start < $1.start }.map { w in
-                WorkoutRow(name: w.name, start: w.start, end: w.end, gym: w.gymName, plan: w.planName, pump: w.pump,
-                           exercises: w.sortedEntries.map { e in
-                               ExerciseRow(name: e.exerciseName, muscle: e.muscle, equipment: e.equipment, sets: e.sortedSets.map {
-                                   SetRow(order: $0.order, weight: $0.weight, reps: $0.reps, rir: $0.rir, kind: $0.kind, done: $0.done, doneAt: $0.doneAt, rest: $0.restTaken)
-                               })
-                           })
+                row(w, pump: w.pump) { e in
+                    e.sortedSets.map { SetRow(order: $0.order, weight: $0.weight, reps: $0.reps, rir: $0.rir, kind: $0.kind, done: $0.done, doneAt: $0.doneAt, rest: $0.restTaken) }
+                }
             },
             body: Store.all(BodyLog.self, ctx).sorted { $0.date < $1.date }.map { BodyRow(date: $0.date, weight: $0.weight, tag: $0.tag, hasPhoto: $0.photo != nil) },
             measurements: Store.all(Measurement.self, ctx).sorted { $0.date < $1.date }.map { MeasureRow(date: $0.date, name: $0.name, value: $0.value) },
@@ -257,7 +265,7 @@ enum Backup {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("LiftLog-backup-\(Date.now.formatted(.iso8601.year().month().day())).json")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Lifta-backup-\(Date.now.formatted(.iso8601.year().month().day())).json")
         try enc.encode(f).write(to: url)
         return url
     }

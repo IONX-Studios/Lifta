@@ -11,7 +11,12 @@ struct PhotosView: View {
     @State private var adding = false
     @State private var linking = false
     @State private var detail: BodyLog?
+    @AppStorage("photoColumns") private var cols = 3
+    @State private var pinchBase: CGFloat = 1
     @Environment(\.modelContext) private var ctx
+
+    /// Photos-app style zoom levels, photos per row.
+    static let zoomSteps = [1, 3, 5, 10, 15, 20]
 
     private var photos: [BodyLog] {
         logs.filter { $0.photo != nil && (filter == "All" || (filter == "Review" ? $0.needsReview : PhotoTag.matches($0.allTags, filter))) }
@@ -92,33 +97,53 @@ struct PhotosView: View {
                     Text("\(ps.count)")
                 }
                 .font(.footnote).foregroundStyle(.secondary)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                let gap: CGFloat = cols >= 10 ? 1 : cols >= 5 ? 3 : 6
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: cols), spacing: gap) {
                     ForEach(ps) { l in
-                        Button { detail = l } label: { Thumb(log: l) }.buttonStyle(.plain)
+                        Button { detail = l } label: { Thumb(log: l, compact: cols >= 5, corner: cols >= 10 ? 1 : cols >= 5 ? 4 : 10) }.buttonStyle(.plain)
                     }
                 }
             }
         }
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { v in
+                    // Spread fingers: fewer, bigger photos. Pinch in: more per row. One step per ~30% of pinch.
+                    let r = v.magnification / pinchBase
+                    guard r > 1.3 || r < 0.77, let i = Self.zoomSteps.firstIndex(of: cols) ?? Self.zoomSteps.firstIndex(of: 3) else { return }
+                    let j = min(max(i + (r > 1 ? -1 : 1), 0), Self.zoomSteps.count - 1)
+                    pinchBase = v.magnification
+                    if Self.zoomSteps[j] != cols { withAnimation(.snappy) { cols = Self.zoomSteps[j] } }
+                }
+                .onEnded { _ in pinchBase = 1 }
+        )
     }
 }
 
 struct Thumb: View {
     let log: BodyLog
     var label: String? = nil
+    /// Small tiles (zoomed out): no text, smaller decode.
+    var compact = false
+    var corner: CGFloat = 10
     var body: some View {
         Color(.tertiarySystemFill)
             .aspectRatio(3 / 4, contentMode: .fit)
             .overlay {
-                if let d = log.photo, let img = UIImage(data: d)?.preparingThumbnail(of: CGSize(width: 300, height: 400)) {
+                // ponytail: decodes the full photo per tile; cache thumbnails if zoomed-out scrolling stutters.
+                if let d = log.photo, let img = UIImage(data: d)?.preparingThumbnail(of: compact ? CGSize(width: 120, height: 160) : CGSize(width: 300, height: 400)) {
                     Image(uiImage: img).resizable().scaledToFill()
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: corner))
             .overlay(alignment: .bottomLeading) {
-                Text(label ?? log.allTags.joined(separator: "·")).font(.caption2.bold()).lineLimit(2).shadow(radius: 2).padding(5)
+                if !compact {
+                    Text(label ?? log.allTags.joined(separator: "·")).font(.caption2.bold()).lineLimit(2).shadow(radius: 2).padding(5)
+                }
             }
             .overlay(alignment: .topTrailing) {
-                if log.starred { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).shadow(radius: 2).padding(5) }
+                if log.starred && !compact { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).shadow(radius: 2).padding(5) }
             }
     }
 }
@@ -147,7 +172,8 @@ struct CompareView: View {
     }
 }
 
-/// The latest best shot of each pose. Your ★ wins; otherwise the highest pose score (sharpness, framing, flex), then the newest.
+/// The best shot of every pose and muscle you've photographed. Your ★ wins; otherwise a shot from your latest
+/// session replaces the old best if it's close (BestShot), and bests older than 6 weeks drop out.
 struct BestView: View {
     let photos: [BodyLog]
     var onTap: (BodyLog) -> Void
@@ -155,33 +181,41 @@ struct BestView: View {
 
     private var picks: [(pose: String, log: BodyLog)] {
         guard let newest = photos.map(\.date).max() else { return [] }
-        let recent = photos.filter { $0.date > newest.addingTimeInterval(-120 * 86_400) }
         var used = Set<PersistentIdentifier>()
         func pick(_ c: [BodyLog]) -> BodyLog? {
-            let c = c.filter { !used.contains($0.persistentModelID) }
-            return c.filter(\.starred).max(by: { $0.date < $1.date }) ?? c.max(by: { ($0.score, $0.date) < ($1.score, $1.date) })
+            func best(_ xs: [BodyLog]) -> BodyLog? {
+                BestShot.pick(xs.enumerated().map { BestShot.Candidate(index: $0.offset, score: $0.element.score, date: $0.element.date, starred: $0.element.starred) },
+                              newest: newest).map { xs[$0] }
+            }
+            // A photo fills one tile if it can; reuse one only when a pose has nothing else.
+            return best(c.filter { !used.contains($0.persistentModelID) }) ?? best(c)
         }
         var out: [(String, BodyLog)] = []
         // Named poses first (photos from videos and the posing guide know their pose).
         for p in PhysiquePose.all {
-            if let l = pick(recent.filter { $0.pose == p.id }) { used.insert(l.persistentModelID); out.append((p.name, l)) }
+            if let l = pick(photos.filter { $0.pose == p.id }) { used.insert(l.persistentModelID); out.append((p.name, l)) }
         }
-        // Older photos without a pose: fill in front, side and back by tag.
-        for view in ["Front", "Side", "Back"] where !out.contains(where: { $0.0.hasPrefix(view) }) {
-            if let l = pick(recent.filter { $0.pose == nil && $0.allTags.contains(view) }) { used.insert(l.persistentModelID); out.append((view, l)) }
+        // Then every view and muscle you've tagged, not just front/side/back.
+        for tag in PhotoTag.all where !PhotoTag.groups.keys.contains(tag) || tag == "Back" {
+            if ["Front", "Side", "Back"].contains(tag), out.contains(where: { $0.0.hasPrefix(tag) }) { continue }
+            let c = photos.filter { ["Front", "Side", "Back"].contains(tag) ? $0.pose == nil && $0.allTags.contains(tag) : $0.allTags.contains(tag) }
+            if let l = pick(c) { used.insert(l.persistentModelID); out.append((tag, l)) }
         }
         return out
     }
 
     var body: some View {
         let p = picks
+        let lastDay = photos.map(\.date).max().map { Calendar.current.startOfDay(for: $0) } ?? .distantFuture
         VStack(alignment: .leading, spacing: 10) {
-            Text("Physique overview").font(.title3.bold())
-            Text("Best recent shot of each pose. ★ a photo to lock it in.").font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Physique overview · \(p.count) poses").font(.title3.bold())
+                Text("Newest shot wins if it's as good. Bests older than 6 weeks drop out. ★ locks one in.").font(.caption).foregroundStyle(.secondary)
+            }
             if p.isEmpty { Text("Add some progress photos first.").foregroundStyle(.secondary).card() }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(p, id: \.pose) { x in
-                    Button { onTap(x.log) } label: { Thumb(log: x.log, label: x.pose) }.buttonStyle(.plain)
+                    Button { onTap(x.log) } label: { tile(x.pose, x.log, fresh: x.log.date >= lastDay) }.buttonStyle(.plain)
                 }
             }
             if !files.isEmpty {
@@ -193,11 +227,31 @@ struct BestView: View {
             var out: [URL] = []
             for (i, x) in p.enumerated() {
                 guard let d = x.log.photo else { continue }
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("LiftLog-\(i + 1)-\(x.pose).jpg")
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("Lifta-\(i + 1)-\(x.pose).jpg")
                 do { try d.write(to: url); out.append(url) } catch { print("BestView: couldn't write share file: \(error)") }
             }
             files = out
         }
+    }
+
+    private func tile(_ pose: String, _ log: BodyLog, fresh: Bool) -> some View {
+        Thumb(log: log, label: "", compact: false)
+            .overlay(alignment: .topLeading) {
+                if fresh {
+                    Text("NEW").font(.system(size: 10, weight: .heavy)).foregroundStyle(.black)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(Color.green, in: RoundedRectangle(cornerRadius: 6)).padding(5)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(pose).font(.system(size: 11, weight: .bold)).lineLimit(2)
+                    Text(fresh ? "Last workout" : log.date.formatted(.dateTime.month(.abbreviated).day())).font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6).padding(.top, 14).padding(.bottom, 5)
+                .background(Color.black.opacity(0.55))
+                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10))
+            }
     }
 }
 
@@ -247,7 +301,7 @@ struct PhotoDetailSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { log.needsReview = false; try? ctx.save(); dismiss() } } }
             .confirmationDialog("Delete this photo?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete photo", role: .destructive) { ctx.delete(log); try? ctx.save(); dismiss() }
-            } message: { Text("It's removed from LiftLog for good.") }
+            } message: { Text("It's removed from Lifta for good.") }
         }
     }
 }

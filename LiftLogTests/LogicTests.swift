@@ -144,7 +144,7 @@ import SwiftData
 
 final class BackupTests: XCTestCase {
     @MainActor private func container() throws -> ModelContainer {
-        try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self, WorkoutExercise.self, SetLog.self,
+        try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self, WorkoutExercise.self, SetLog.self, Partner.self, PartnerSet.self,
                            BodyLog.self, MuscleFeedback.self, Measurement.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     }
 
@@ -297,5 +297,36 @@ final class BodyMathTests: XCTestCase {
         XCTAssertEqual(notes.first { $0.muscle == "Back" }?.level, .strong)
         XCTAssertEqual(notes.first { $0.muscle == "Shoulders" }?.level, .behind)
         XCTAssertEqual(notes.first { $0.muscle == "Quads" }?.level, .unknown)
+    }
+}
+
+final class DuoLogicTests: XCTestCase {
+    func testRepCounterCountsFullSwingsOnTheMovingJoint() {
+        var c = RepCounter()
+        // Elbow goes 170 → 80 → 170 three times; knee barely moves.
+        for _ in 0..<3 { for a in Array(stride(from: 170.0, through: 80, by: -10)) + Array(stride(from: 80.0, through: 170, by: 10)) { c.add(["elbow": a, "knee": 175 + a / 100]) } }
+        XCTAssertEqual(c.reps, 3)
+        XCTAssertEqual(c.joint, "elbow")
+    }
+
+    func testRepCounterIgnoresWobble() {
+        var c = RepCounter()
+        for i in 0..<60 { c.add(["elbow": 150 + Double(i % 5) * 4]) }
+        XCTAssertEqual(c.reps, 0)
+    }
+
+    func testBestShotPrefersRecentWhenClose() {
+        let now = Date()
+        let old = BestShot.Candidate(index: 0, score: 0.80, date: now.addingTimeInterval(-10 * 86_400), starred: false)
+        let close = BestShot.Candidate(index: 1, score: 0.75, date: now, starred: false)
+        let worse = BestShot.Candidate(index: 2, score: 0.60, date: now, starred: false)
+        XCTAssertEqual(BestShot.pick([old, close], newest: now), 1)
+        XCTAssertEqual(BestShot.pick([old, worse], newest: now), 0)
+        // Old bests expire after 6 weeks.
+        let ancient = BestShot.Candidate(index: 3, score: 0.99, date: now.addingTimeInterval(-50 * 86_400), starred: false)
+        XCTAssertEqual(BestShot.pick([ancient, worse], newest: now), 2)
+        // A star wins regardless.
+        let star = BestShot.Candidate(index: 4, score: 0.1, date: now.addingTimeInterval(-90 * 86_400), starred: true)
+        XCTAssertEqual(BestShot.pick([old, close, star], newest: now), 4)
     }
 }

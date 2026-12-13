@@ -24,7 +24,7 @@ struct SettingsView: View {
                     Button {
                         homeNote = "Getting your location…"
                         Places.shared.here { loc in
-                            guard let loc else { homeNote = "Couldn't get your location. Check Settings › LiftLog › Location."; return }
+                            guard let loc else { homeNote = "Couldn't get your location. Check Settings › Lifta › Location."; return }
                             UserDefaults.standard.set(loc.coordinate.latitude, forKey: Prefs.homeLat)
                             UserDefaults.standard.set(loc.coordinate.longitude, forKey: Prefs.homeLon)
                             Places.shared.refresh()
@@ -35,7 +35,7 @@ struct SettingsView: View {
                         Button { Places.shared.requestAlways() } label: { Label("Allow location Always", systemImage: "location") }
                     }
                 } header: { Text("Home") } footer: {
-                    Text(homeNote ?? "When you get home after a workout, LiftLog asks how the pump was and reminds you to log weight and photos. Gyms are saved from the Gym screen. Location stays on this iPhone.")
+                    Text(homeNote ?? "When you get home after a workout, Lifta asks how the pump was and reminds you to log weight and photos. Gyms are saved from the Gym screen. Location stays on this iPhone.")
                 }
 
                 Section {
@@ -67,7 +67,7 @@ struct SettingsView: View {
                 } header: { Text("Apple Health") } footer: { Text(healthNote ?? "Saves each workout as strength training, and your weigh-ins.") }
 
                 Section {
-                    Text("During a workout, say \u{201C}Log a set in LiftLog\u{201D} (Siri asks for weight and reps) or \u{201C}Complete set in LiftLog\u{201D} to log it as filled in.")
+                    Text("During a workout, say \u{201C}Log a set in Lifta\u{201D} (Siri asks for weight and reps) or \u{201C}Complete set in Lifta\u{201D} to log it as filled in.")
                         .font(.subheadline)
                 } header: { Text("Siri") }
 
@@ -81,8 +81,11 @@ struct SettingsView: View {
                     }
                     Button { importing = true } label: { Label("Restore from backup", systemImage: "square.and.arrow.down") }
                 } header: { Text("Backup") } footer: {
-                    Text(importNote ?? "A file with every workout, set, weigh-in, measurement and plan. Save it to Files or iCloud Drive. Photos aren't included. Restoring only adds what's missing; it never deletes.")
+                    Text(importNote ?? "A file with every workout, set, weigh-in, measurement and plan. Save it to Files or iCloud Drive. Photos aren't included. Restoring only adds what's missing; it never deletes. Workouts a partner sent you are restored here too.")
                 }
+                Section {
+                    MyCodeView().padding(.vertical, 8)
+                } header: { Text("Your profile code") }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 do { importNote = try Backup.restore(result.get(), ctx) } catch {

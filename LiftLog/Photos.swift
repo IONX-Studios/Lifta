@@ -295,7 +295,7 @@ struct VideoFramesSheet: View {
                 Button("Delete video", role: .destructive) { deleteVideo() }
                 Button("Keep it", role: .cancel) { cleanUp(); dismiss() }
             } message: {
-                Text("Your photos are saved in LiftLog. The video is still in your Photos library.")
+                Text("Your photos are saved in Lifta. The video is still in your Photos library.")
             }
             .onChange(of: item) { _, new in if let new { load(new) } }
             .onAppear {
@@ -437,7 +437,7 @@ struct VideoFramesSheet: View {
             let assets = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil)
             guard (status == .authorized || status == .limited), assets.count > 0 else {
                 DispatchQueue.main.async {
-                    message = "LiftLog can't reach that video. Delete it in the Photos app, or allow full photo access in Settings › LiftLog."
+                    message = "Lifta can't reach that video. Delete it in the Photos app, or allow full photo access in Settings › Lifta."
                     askDelete = false
                 }
                 return

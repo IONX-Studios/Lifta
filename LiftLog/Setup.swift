@@ -81,7 +81,7 @@ struct OnboardingView: View {
         case .body: return "Used for your weight trend and progress summary. It stays on this iPhone."
         case .photos: return "Optional, but they make the best before and after. Only you can see them."
         case .gym: return "Tap what your gym has. Exercises are filtered to match. Add more gyms later."
-        case .done: return "Here's what LiftLog will track for you."
+        case .done: return "Here's what Lifta will track for you."
         }
     }
 

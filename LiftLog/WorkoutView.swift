@@ -58,8 +58,17 @@ struct WorkoutView: View {
     @State private var detail: WorkoutExercise?
     @State private var swapping: WorkoutExercise?
     @State private var toast: String?
+    @State private var partnerSheet = false
+    @State private var supersetting = false
+    @State private var partnerFocus = false
+    @State private var counting: WorkoutExercise?
+    @State private var link = DuoLink.shared
+    @Query private var partners: [Partner]
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
+    /// Partner logged on this phone.
+    private var partner: Partner? { partners.first { $0.uid == workout.partnerUID } }
+    private var isDuo: Bool { partner != nil || link.connected != nil }
 
     var body: some View {
         List {
@@ -73,8 +82,20 @@ struct WorkoutView: View {
                 if Store.isDeload {
                     Label("Deload week: lighter weights, fewer sets.", systemImage: "leaf").font(.subheadline).foregroundStyle(.green)
                 }
+                if isDuo { personCards.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
             }
             if overview { overviewSections } else { fullSections }
+            Section {
+                HStack(spacing: 8) {
+                    Button { supersetting = true } label: { Text("+ Superset").bold().frame(maxWidth: .infinity, minHeight: 36) }
+                        .disabled(workout.entries.isEmpty)
+                    if let p = partner, let e = workout.partnerEntry {
+                        Button { counting = e } label: { Text("Count \(p.name)'s reps").bold().lineLimit(1).frame(maxWidth: .infinity, minHeight: 36) }
+                    }
+                }
+                .buttonStyle(.bordered).tint(.white)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
             Section {
                 Menu {
                     ForEach(Array(Set(workout.entries.map(\.muscle))).sorted(), id: \.self) { m in
@@ -98,6 +119,10 @@ struct WorkoutView: View {
                     .labelStyle(.titleAndIcon).font(.footnote.weight(.semibold))
             }
             ToolbarItem(placement: .topBarTrailing) {
+                Button { partnerSheet = true } label: { Image(systemName: isDuo ? "person.2.fill" : "person.2") }
+                    .accessibilityLabel("Train with someone")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { focusAt = FocusStart(uid: nil) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                     .accessibilityLabel("Full screen")
             }
@@ -105,7 +130,13 @@ struct WorkoutView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {
                 if let toast { ToastView(text: toast) }
-                if timer.isRunning { RestBar().onTapGesture { focusAt = FocusStart(uid: nil) } }
+                if let p = partner {
+                    DuoRestBars(partnerName: p.name, partnerStart: AppState.partnerTimer.start, partnerTarget: AppState.partnerTimer.target)
+                        .onTapGesture { focusAt = FocusStart(uid: nil) }
+                } else if let peer = link.peer {
+                    DuoRestBars(partnerName: peer.name, partnerStart: peer.restStart, partnerTarget: peer.restTarget)
+                        .onTapGesture { focusAt = FocusStart(uid: nil) }
+                } else if timer.isRunning { RestBar().onTapGesture { focusAt = FocusStart(uid: nil) } }
             }
         }
         .fullScreenCover(item: $focusAt) { f in FocusView(workout: workout, startUID: f.uid) }
@@ -124,7 +155,95 @@ struct WorkoutView: View {
             }
         }
         .sheet(item: $swapping) { e in SwapSheet(entry: e) }
+        .sheet(isPresented: $partnerSheet) { PartnerSheet(workout: workout) }
+        .sheet(isPresented: $supersetting) {
+            ExercisePicker { ex in
+                if let e = workout.currentEntry ?? workout.sortedEntries.last { Store.addSuperset(ex, with: e, gym: gyms.current(gymName), goal: goal, ctx) }
+            }
+        }
+        .fullScreenCover(isPresented: $partnerFocus) { if let p = partner { PartnerFocusView(workout: workout, partner: p) } }
+        .fullScreenCover(item: $counting) { e in
+            if let p = partner, let s = e.partnerCurrent {
+                RepCamView(who: p.name, exercise: e.exerciseName, set: s, range: goal.reps(compound: e.isCompound)) { n in
+                    s.reps = n
+                    Duo.toggle(s, in: e, workout: workout, ctx)
+                }
+            }
+        }
         .onChange(of: gymName) { _, new in workout.gymName = new }
+        .onChange(of: myStatus, initial: true) { _, st in link.send(st) }
+        .onChange(of: link.connected) { if link.connected != nil { workout.duo = true; link.send(myStatus) } }
+    }
+
+    // MARK: Duo
+
+    /// What a linked phone sees about you.
+    private var myStatus: PeerStatus {
+        let e = workout.currentEntry
+        let detail = e.flatMap { e in e.currentSet.map { "set \(e.sets.filter(\.done).count + 1) · \(fmtWeight($0.weight)) × \($0.reps)" } } ?? ""
+        return PeerStatus(name: Duo.myName, exercise: e?.exerciseName ?? "All done", detail: detail, restStart: timer.start, restTarget: timer.target)
+    }
+
+    private var personCards: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tl in
+            HStack(spacing: 8) {
+                personCard("YOU", .red, rest: timer.start, of: timer.target, at: tl.date,
+                           doing: workout.currentEntry.map { "\($0.exerciseName) · set \($0.sets.filter(\.done).count + 1)" } ?? "All done") {
+                    focusAt = FocusStart(uid: nil)
+                }
+                if let p = partner {
+                    let pt = AppState.partnerTimer
+                    personCard(p.name.uppercased(), .blue, rest: pt.start, of: pt.target, at: tl.date,
+                               doing: workout.partnerEntry.map { "\($0.exerciseName) · set \($0.partnerSets.filter(\.done).count + 1)" } ?? "All done") {
+                        partnerFocus = true
+                    }
+                } else if let name = link.connected {
+                    let peer = link.peer
+                    personCard((peer?.name ?? name).uppercased(), .blue, rest: peer?.restStart, of: peer?.restTarget ?? 90, at: tl.date,
+                               doing: peer.map { $0.exercise + ($0.detail.isEmpty ? "" : " · \($0.detail)") } ?? "Connected") {}
+                }
+            }
+        }
+    }
+
+    private func personCard(_ label: String, _ color: Color, rest: Date?, of target: Int, at now: Date, doing: String, action: @escaping () -> Void) -> some View {
+        let left = target - Int(now.timeIntervalSince(rest ?? now))
+        let soft = color == .red ? Color(red: 1, green: 0.54, blue: 0.52) : Color(red: 0.49, green: 0.72, blue: 1)
+        return Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(label) · \(rest == nil ? "lifting" : "resting")").font(.caption.bold()).foregroundStyle(soft).lineLimit(1)
+                if rest != nil {
+                    (Text(left < 0 ? "+" + fmtTime(-left) : fmtTime(left)) + Text(" of \(fmtTime(target))").font(.caption).foregroundColor(.secondary))
+                        .font(.subheadline.bold().monospacedDigit())
+                } else {
+                    Text(doing).font(.subheadline.bold()).lineLimit(1)
+                }
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .background(rest == nil ? color.opacity(0.16) : Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(rest == nil ? color : Color(.tertiarySystemFill), lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Supersets
+
+    /// "A1", "A2"… for exercises in a superset.
+    private func supersetTag(_ e: WorkoutExercise) -> String? {
+        guard e.superset != 0 else { return nil }
+        let g = workout.sortedEntries.filter { $0.superset == e.superset }
+        guard g.count > 1, let i = g.firstIndex(where: { $0 === e }) else { return nil }
+        return "\(SupersetPill.letter(e.superset))\(i + 1)"
+    }
+
+    /// Header text when `e` is the first of its superset still to do.
+    private func groupHeader(_ e: WorkoutExercise, in todo: [WorkoutExercise]) -> String? {
+        guard supersetTag(e) != nil, todo.first(where: { $0.superset == e.superset }) === e else { return nil }
+        let rounds = workout.entries.filter { $0.superset == e.superset }
+            .map { $0.sets.filter { !$0.skipped && $0.kind != SetKind.warmup.rawValue }.count }.max() ?? 0
+        return "SUPERSET \(SupersetPill.letter(e.superset)) · \(rounds) rounds · rest after round"
     }
 
     // MARK: Overview: done / now / up next
@@ -155,14 +274,25 @@ struct WorkoutView: View {
         }
         Section {
             ForEach(todo) { e in
-                HStack(spacing: 0) {
-                    Button { focusAt = FocusStart(uid: e.uid) } label: { overviewRow(e, now: e === now) }.buttonStyle(.borderless)
-                    Menu { entryMenu(e) } label: {
-                        Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 36)
+                let header = groupHeader(e, in: todo)
+                let bg = e === now ? Color.red.opacity(0.14) : Color(.secondarySystemGroupedBackground)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let header {
+                        Label(header, systemImage: "link").font(.caption.bold()).foregroundStyle(.orange).lineLimit(1).frame(height: 30)
                     }
-                    .accessibilityLabel("Options for \(e.exerciseName)")
+                    HStack(spacing: 0) {
+                        Button { focusAt = FocusStart(uid: e.uid) } label: { overviewRow(e, now: e === now) }.buttonStyle(.borderless)
+                        Menu { entryMenu(e) } label: {
+                            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 36)
+                        }
+                        .accessibilityLabel("Options for \(e.exerciseName)")
+                    }
                 }
-                .listRowBackground(e === now ? Color.red.opacity(0.14) : Color(.secondarySystemGroupedBackground))
+                .listRowInsets(header == nil ? nil : EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 8))
+                .listRowBackground(VStack(spacing: 0) {
+                    if header != nil { Color.orange.opacity(0.16).frame(height: 30) }
+                    bg
+                })
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) { Store.remove(e, ctx) } label: { Label("Remove", systemImage: "trash") }
                         Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
@@ -180,19 +310,37 @@ struct WorkoutView: View {
 
     private func overviewRow(_ e: WorkoutExercise, now: Bool) -> some View {
         let logged = e.sets.filter(\.done).count
-        let sub: String = e.isComplete ? "\(logged) sets · completed"
+        var sub: String = e.isComplete ? "\(logged) sets · completed"
             : e.currentSet.map { s in "\(now ? "Now · " : "")set \(logged + 1) of \(e.sets.filter { !$0.skipped }.count) · \(fmtWeight(s.weight)) × \(s.reps)" } ?? ""
+        if let p = partner, !e.isComplete, let ps = e.partnerCurrent ?? e.sortedPartnerSets.last {
+            let mine = (e.currentSet ?? e.sortedSets.last).map { "\(fmtWeight($0.weight)) × \($0.reps)" } ?? "—"
+            sub = "\(now ? "Now · " : "")You \(mine) · \(p.name) \(fmtWeight(ps.weight)) × \(ps.reps)"
+        }
+        let tag = supersetTag(e)
+        let group = Store.partners(e)
+        let restsAfter = group.allSatisfy { $0.order < e.order }
         return HStack(spacing: 10) {
-            Circle().fill(Color.muscle(e.muscle)).frame(width: 9, height: 9)
+            if let tag { Text(tag).font(.footnote.weight(.heavy)).foregroundStyle(.orange).frame(width: 26, alignment: .leading) }
+            else { Circle().fill(Color.muscle(e.muscle)).frame(width: 9, height: 9) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.exerciseName).font(now ? .headline : .body).foregroundStyle(.primary)
                 Text(sub).font(.caption).foregroundStyle(now ? Color.red : Color.secondary)
             }
             Spacer()
-            if e.superset != 0 { SupersetPill(group: e.superset) }
+            if tag != nil, !restsAfter, !e.isComplete { Text("no rest").font(.caption).foregroundStyle(.secondary) }
+            if isDuo {
+                HStack(spacing: 4) {
+                    if now { personDot("Y", .red) }
+                    if let p = partner, e === workout.partnerEntry { personDot(String(p.name.prefix(1)), .blue) }
+                }
+            }
             if e.isComplete { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
         }
         .contentShape(Rectangle())
+    }
+
+    private func personDot(_ t: String, _ c: Color) -> some View {
+        Text(t).font(.caption2.bold()).foregroundStyle(.white).frame(width: 22, height: 22).background(c, in: Circle())
     }
 
     @ViewBuilder private func entryMenu(_ e: WorkoutExercise) -> some View {
@@ -315,8 +463,9 @@ struct FocusStart: Identifiable {
 
 struct SupersetPill: View {
     let group: Int
+    static func letter(_ g: Int) -> String { String(Character(UnicodeScalar(UInt8(64 + min(max(g, 1), 26))))) }
     var body: some View {
-        Label("Superset \(String(Character(UnicodeScalar(UInt8(64 + min(group, 26))))))", systemImage: "link")
+        Label("Superset \(Self.letter(group))", systemImage: "link")
             .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
             .foregroundStyle(.orange).background(Color.orange.opacity(0.15), in: Capsule())
     }
@@ -500,7 +649,7 @@ struct FocusView: View {
                 .card()
             }
 
-            if timer.isRunning { restPanel(next: e.currentSet) }
+            if timer.isRunning { RestPanel(timer: timer, next: e.currentSet.map { "\(fmtWeight($0.weight)) lbs × \($0.reps) · RIR \($0.rir)" }) }
             else if let s = e.currentSet {
                 SetPanel(set: s, equipment: e.equipment, compound: e.isCompound, range: goal.reps(compound: e.isCompound)) { log(s, e) }
             }
@@ -532,7 +681,30 @@ struct FocusView: View {
         .padding()
     }
 
-    private func restPanel(next: SetLog?) -> some View {
+    private func log(_ s: SetLog, _ e: WorkoutExercise) {
+        if let m = Store.toggle(s, in: e, workout: workout, timer: timer, ctx) { feedback = MuscleID(id: m) }
+        if let pr = Store.personalRecord(s, in: e, ctx) { show("🏆 " + pr) }
+        else if let a = Coach.advice(weight: s.weight, reps: s.reps, rir: s.rir, range: goal.reps(compound: e.isCompound), targetRIR: goal.targetRIR,
+                                     increment: Progression.increment(equipment: e.equipment, compound: e.isCompound)), e.currentSet != nil {
+            Store.apply(a, to: e)
+            show(Coach.text(a) + " Next sets updated.")
+        }
+        // Superset: jump straight to the partner.
+        if e.superset != 0, let next = workout.currentEntry, next.superset == e.superset { currentUID = next.uid }
+    }
+
+    private func show(_ text: String) {
+        withAnimation { toast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation { if toast == text { toast = nil } } }
+    }
+}
+
+/// The big rest countdown in full-screen mode, for you or a partner.
+struct RestPanel: View {
+    let timer: RestTimer
+    let next: String?
+
+    var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             let left = timer.remaining(at: tl.date)
             VStack(spacing: 12) {
@@ -558,38 +730,21 @@ struct FocusView: View {
                     Button { timer.setTarget(timer.target + 15) } label: { Text("+15s").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }
                 .controlSize(.large)
-                if let s = next {
+                if let next {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("UP NEXT").font(.caption).foregroundStyle(.secondary)
-                        Text("\(fmtWeight(s.weight)) lbs × \(s.reps) · RIR \(s.rir)").font(.headline)
+                        Text(next).font(.headline)
                     }
                     .card()
                 }
             }
         }
     }
-
-    private func log(_ s: SetLog, _ e: WorkoutExercise) {
-        if let m = Store.toggle(s, in: e, workout: workout, timer: timer, ctx) { feedback = MuscleID(id: m) }
-        if let pr = Store.personalRecord(s, in: e, ctx) { show("🏆 " + pr) }
-        else if let a = Coach.advice(weight: s.weight, reps: s.reps, rir: s.rir, range: goal.reps(compound: e.isCompound), targetRIR: goal.targetRIR,
-                                     increment: Progression.increment(equipment: e.equipment, compound: e.isCompound)), e.currentSet != nil {
-            Store.apply(a, to: e)
-            show(Coach.text(a) + " Next sets updated.")
-        }
-        // Superset: jump straight to the partner.
-        if e.superset != 0, let next = workout.currentEntry, next.superset == e.superset { currentUID = next.uid }
-    }
-
-    private func show(_ text: String) {
-        withAnimation { toast = text }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation { if toast == text { toast = nil } } }
-    }
 }
 
 /// Big weight and reps controls. Tap either number to type it.
-struct SetPanel: View {
-    @Bindable var set: SetLog
+struct SetPanel<S: LoggableSet>: View {
+    @Bindable var set: S
     let equipment: String
     let compound: Bool
     let range: ClosedRange<Int>

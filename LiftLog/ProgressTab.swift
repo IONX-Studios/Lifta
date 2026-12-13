@@ -106,7 +106,7 @@ struct LiftsView: View {
             SectionHeader(title: "Hard sets this week vs target").padding(.top, 8)
             let weekly = Store.weeklySets(finished)
             VStack(spacing: 10) {
-                ForEach(muscles, id: \.self) { m in
+                ForEach(muscles.filter { majorMuscles.contains($0) || weekly[$0] != nil }, id: \.self) { m in
                     HStack {
                         Text(m).font(.subheadline).frame(width: 96, alignment: .leading)
                         ProgressView(value: min(Double(weekly[m, default: 0]) / Double(goal.weeklySets), 1)).tint(Color.muscle(m))

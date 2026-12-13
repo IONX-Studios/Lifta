@@ -6,26 +6,32 @@ import UserNotifications
 @Observable final class RestTimer {
     var start: Date?
     var target = 90
+    /// Whose rest this is in duo mode ("Sam"); nil for yours.
+    var who: String?
     var isRunning: Bool { start != nil }
+    private let key: String
 
     /// Restores a rest that was running when the app was closed.
-    init() {
+    init(key: String = "rest") {
+        self.key = key
         let d = UserDefaults.standard
-        if d.double(forKey: "rest.start") > 0 { start = Date(timeIntervalSince1970: d.double(forKey: "rest.start")) }
-        if d.integer(forKey: "rest.target") > 0 { target = d.integer(forKey: "rest.target") }
+        if d.double(forKey: "\(key).start") > 0 { start = Date(timeIntervalSince1970: d.double(forKey: "\(key).start")) }
+        if d.integer(forKey: "\(key).target") > 0 { target = d.integer(forKey: "\(key).target") }
+        who = d.string(forKey: "\(key).who")
     }
 
     func begin(_ seconds: Int) { start = .now; target = seconds; schedule(); persist() }
     func stop() {
         start = nil
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"])
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [key])
         persist()
     }
     func setTarget(_ s: Int) { target = max(15, s); schedule(); persist() }
 
     private func persist() {
-        UserDefaults.standard.set(start?.timeIntervalSince1970 ?? 0, forKey: "rest.start")
-        UserDefaults.standard.set(target, forKey: "rest.target")
+        UserDefaults.standard.set(start?.timeIntervalSince1970 ?? 0, forKey: "\(key).start")
+        UserDefaults.standard.set(target, forKey: "\(key).target")
+        UserDefaults.standard.set(who, forKey: "\(key).who")
     }
     func elapsed(at d: Date) -> Int { start.map { Int(d.timeIntervalSince($0)) } ?? 0 }
     func remaining(at d: Date) -> Int { target - elapsed(at: d) }
@@ -33,15 +39,15 @@ import UserNotifications
     /// Buzz when rest is up, even with the phone locked.
     private func schedule() {
         let c = UNUserNotificationCenter.current()
-        c.removePendingNotificationRequests(withIdentifiers: ["rest"])
+        c.removePendingNotificationRequests(withIdentifiers: [key])
         guard let start else { return }
         let fire = start.addingTimeInterval(TimeInterval(target)).timeIntervalSinceNow
         guard fire > 1 else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Rest's up"
-        content.body = "Time for your next set."
+        content.title = who.map { "\($0)'s rest is up" } ?? "Rest's up"
+        content.body = who.map { "Time for \($0)'s next set." } ?? "Time for your next set."
         content.sound = .default
-        c.add(UNNotificationRequest(identifier: "rest", content: content,
+        c.add(UNNotificationRequest(identifier: key, content: content,
                                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: fire, repeats: false)))
     }
 }
@@ -81,7 +87,7 @@ struct Point: Identifiable {
     }
 
     static func restHistory(_ name: String, _ ctx: ModelContext) -> [Int] {
-        let sets = entries(name, ctx).flatMap(\.sets).filter(\.done)
+        let sets = entries(name, ctx).filter { $0.workout?.duo != true }.flatMap(\.sets).filter(\.done)
         return sets.sorted { ($0.doneAt ?? .distantPast) > ($1.doneAt ?? .distantPast) }.prefix(12).compactMap(\.restTaken)
     }
 
@@ -142,7 +148,9 @@ struct Point: Identifiable {
 
     static func toggleSuperset(_ e: WorkoutExercise, with next: WorkoutExercise) {
         if e.superset != 0 && e.superset == next.superset { e.superset = 0; next.superset = 0; return }
-        let g = (e.workout?.entries.map(\.superset).max() ?? 0) + 1
+        let g = e.superset != 0 ? e.superset : next.superset != 0 ? next.superset : (e.workout?.entries.map(\.superset).max() ?? 0) + 1
+        // Joining two supersets merges them whole.
+        if next.superset != 0 && next.superset != g { let old = next.superset; for x in e.workout?.entries ?? [] where x.superset == old { x.superset = g } }
         e.superset = g; next.superset = g
     }
 
@@ -211,6 +219,10 @@ struct Point: Identifiable {
         e.restSeconds = ex.restSeconds
         e.swappedFrom = old
         prefill(e, count: max(1, pending.count), planWeight: 0, gym: gym, goal: goal, startOrder: next, ctx)
+        if let p = e.workout?.partnerUID {
+            Duo.clearPending(e, ctx)
+            Duo.fill(e, partner: p, goal: goal, ctx)
+        }
         try? ctx.save()
     }
 
@@ -232,6 +244,21 @@ struct Point: Identifiable {
         ctx.insert(e)
         w.entries.append(e)
         prefill(e, count: max(1, sets), planWeight: planWeight, gym: gym, goal: goal, ctx)
+        if let p = w.partnerUID { Duo.fill(e, partner: p, goal: goal, ctx) }
+    }
+
+    /// "+ Superset": adds an exercise right after `e` and links the two.
+    static func addSuperset(_ ex: Exercise, with e: WorkoutExercise, gym: Gym?, goal: Goal, _ ctx: ModelContext) {
+        guard let w = e.workout else { return }
+        let rounds = e.sets.filter { !$0.skipped && $0.kind != SetKind.warmup.rawValue }.count
+        add(ex, sets: max(1, rounds), to: w, gym: gym, goal: goal, ctx)
+        guard let new = w.entries.max(by: { $0.order < $1.order }) else { return }
+        let group = w.sortedEntries.filter { $0.superset != 0 && $0.superset == e.superset }
+        let after = (group.last ?? e).order
+        for x in w.entries where x !== new && x.order > after { x.order += 1 }
+        new.order = after + 1
+        toggleSuperset(e, with: new)
+        try? ctx.save()
     }
 
     /// Fill sets from last session (adjusted for gym + progression) or from the plan.
