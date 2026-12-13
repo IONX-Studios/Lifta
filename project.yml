@@ -20,7 +20,10 @@ targets:
       properties:
         CFBundleDisplayName: Lifta
         UILaunchScreen: {}
-        UIUserInterfaceStyle: Dark
+        UIDesignRequiresCompatibility: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.spotter.workout
+            CFBundleURLSchemes: [spotter]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Take progress photos, count a partner's reps and scan their profile code.
         NSPhotoLibraryUsageDescription: Add progress photos and videos.

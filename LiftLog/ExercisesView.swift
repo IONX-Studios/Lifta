@@ -20,7 +20,7 @@ struct ExercisesView: View {
                             Button { muscle = m } label: {
                                 Text(m).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
                                     .foregroundStyle(m == muscle ? Color.white : Color.primary)
-                                    .background(m == muscle ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                                    .background(m == muscle ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
                             }
                             .buttonStyle(.borderless)
                         }
@@ -49,7 +49,7 @@ struct ExercisesView: View {
                                     HStack {
                                         VStack(alignment: .leading) {
                                             HStack(spacing: 4) {
-                                                if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.red) }
+                                                if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(Color.accent) }
                                                 Text(ex.name)
                                                 if ex.isCustom { Text("YOURS").font(.caption2.bold()).padding(.horizontal, 5).background(.quaternary, in: Capsule()) }
                                             }
@@ -63,7 +63,7 @@ struct ExercisesView: View {
                                 }
                                 .opacity(gym?.has(ex.equipment) == false ? 0.4 : 1)
                                 .swipeActions(edge: .leading) {
-                                    Button { ex.liked.toggle() } label: { Label(ex.liked ? "Unlike" : "Like", systemImage: ex.liked ? "heart.slash" : "heart") }.tint(.red)
+                                    Button { ex.liked.toggle() } label: { Label(ex.liked ? "Unlike" : "Like", systemImage: ex.liked ? "heart.slash" : "heart") }.tint(Color.accent)
                                 }
                             }
                         }
@@ -74,7 +74,7 @@ struct ExercisesView: View {
             .navigationTitle("Exercises")
             .toolbar {
                 Button { adding = true } label: { Text("+ New exercise").font(.subheadline.bold()) }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.red)
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Color.accent)
             }
             .sheet(isPresented: $adding) { NewExerciseSheet() }
         }
@@ -107,7 +107,7 @@ struct ExercisePicker: View {
                                 Button { onPick(ex); dismiss() } label: {
                                     VStack(alignment: .leading) {
                                         HStack(spacing: 4) {
-                                            if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.red) }
+                                            if ex.liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(Color.accent) }
                                             Text(ex.name).foregroundStyle(.primary)
                                         }
                                         Text(ex.equipment).font(.caption).foregroundStyle(.secondary)
@@ -189,7 +189,7 @@ struct HowToView: View {
                     Button(action: onSwap) { Label("Swap for a different exercise", systemImage: "arrow.left.arrow.right") }
                 }
             }
-            if let tip = HowTo.setup[exercise.name] {
+            if let tip = HowTo.setup[exercise.name] ?? Seed.howTo[exercise.name] {
                 Section("Set up") { Label(tip, systemImage: "slider.horizontal.3").foregroundStyle(.primary) }
             }
             if exercise.isCompound, let w = workWeight ?? Store.lastSession(exercise.name, ctx)?.sets.first?.weight {
@@ -227,7 +227,7 @@ struct HowToView: View {
             }
             Section("Setup") {
                 ForEach(Array(text.setup.enumerated()), id: \.offset) { i, t in
-                    Label { Text(t) } icon: { Text("\(i + 1)").bold().foregroundStyle(.red) }
+                    Label { Text(t) } icon: { Text("\(i + 1)").bold().foregroundStyle(Color.accent) }
                 }
             }
             Section("Cues") {
@@ -250,7 +250,7 @@ struct HowToView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { exercise.liked.toggle() } label: { Image(systemName: exercise.liked ? "heart.fill" : "heart") }
-                    .tint(.red).accessibilityLabel(exercise.liked ? "Unlike" : "Like")
+                    .tint(Color.accent).accessibilityLabel(exercise.liked ? "Unlike" : "Like")
             }
         }
     }
@@ -280,7 +280,33 @@ struct SwapSheet: View {
                             Text("Plans will use it instead of \(entry.exerciseName) from now on").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .tint(.red)
+                    .tint(Color.accent)
+                }
+                if let ladder = Progressions.ladder(for: entry.exerciseName) {
+                    Section {
+                        ForEach(ladder, id: \.self) { name in
+                            let ex = all.first { $0.name == name }
+                            let here = name == entry.exerciseName
+                            Button {
+                                guard let ex, !here else { return }
+                                Store.swap(entry, to: ex, always: always, gym: gym, goal: Goal(rawValue: goalRaw) ?? .hypertrophy, ctx)
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Text(name).foregroundStyle(here ? Color.accent : .primary).fontWeight(here ? .semibold : .regular)
+                                    Spacer()
+                                    if here { Text("Now").font(.caption.bold()).foregroundStyle(Color.accent) }
+                                    else if name == Progressions.easier(than: entry.exerciseName) { Text("Easier").font(.caption.bold()).foregroundStyle(.green) }
+                                    else if name == Progressions.harder(than: entry.exerciseName) { Text("Harder").font(.caption.bold()).foregroundStyle(.orange) }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(ex == nil || (ex.map { gym?.has($0.equipment) == false } ?? true))
+                        }
+                    } header: { Text("Too hard? Too easy?") } footer: {
+                        Text("Easiest at the top. Hit the top of your rep range two sessions in a row, then move down a step.")
+                    }
                 }
                 Section("\(entry.muscle) at \(gym?.name ?? "your gym")") {
                     ForEach(alts) { ex in
@@ -299,7 +325,7 @@ struct SwapSheet: View {
                             }
                             .buttonStyle(.borderless)
                             Button { ex.liked.toggle() } label: {
-                                Image(systemName: ex.liked ? "heart.fill" : "heart").foregroundStyle(.red).frame(width: 44, height: 44)
+                                Image(systemName: ex.liked ? "heart.fill" : "heart").foregroundStyle(Color.accent).frame(width: 44, height: 44)
                             }
                             .buttonStyle(.borderless).accessibilityLabel(ex.liked ? "Unlike" : "Like")
                         }
@@ -434,13 +460,13 @@ struct Figure: View {
                     gc.fill(Path(roundedRect: CGRect(x: dx + 40 * s, y: 96 * s, width: 120 * s, height: 6 * s), cornerRadius: 3 * s), with: .color(.gray))
                 }
                 line(CGPoint(x: dx + 20 * s, y: 142 * s), CGPoint(x: dx + 180 * s, y: 142 * s), 2, .gray.opacity(0.5))
-                for (a, b) in Poses.limbs { line(pt(a), pt(b), 6, .white) }
-                dot(pt("h"), 9, .white)
+                for (a, b) in Poses.limbs { line(pt(a), pt(b), 6, .primary) }
+                dot(pt("h"), 9, .primary)
                 switch poses.bar {
-                case .dot: dot(pt("w1"), 7, .red)
-                case .ankle: dot(pt("a1"), 7, .red)
-                case .line: line(pt("w1"), pt("w2"), 5, .red)
-                case .hands: dot(pt("w1"), 6, .red); dot(pt("w2"), 6, .red)
+                case .dot: dot(pt("w1"), 7, Color.accent)
+                case .ankle: dot(pt("a1"), 7, Color.accent)
+                case .line: line(pt("w1"), pt("w2"), 5, Color.accent)
+                case .hands: dot(pt("w1"), 6, Color.accent); dot(pt("w2"), 6, Color.accent)
                 }
             }
         }

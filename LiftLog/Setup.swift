@@ -34,7 +34,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     ForEach(Step.allCases, id: \.self) { s in
-                        Capsule().fill(s.rawValue <= step.rawValue ? Color.red : Color(.tertiarySystemFill)).frame(height: 4)
+                        Capsule().fill(s.rawValue <= step.rawValue ? Color.accent : Color(.tertiarySystemFill)).frame(height: 4)
                     }
                 }
                 .padding(.bottom, 20)
@@ -55,7 +55,7 @@ struct OnboardingView: View {
             .toolbar(.hidden, for: .navigationBar)
             .keyboardDone()
         }
-        .tint(.red)
+        .tint(Color.accent)
         .fullScreenCover(item: $cameraTag) { t in
             CameraView(tag: t.id) { data, tag in ctx.insert(BodyLog(weight: nil, photo: data, tag: tag)) }
         }
@@ -100,8 +100,8 @@ struct OnboardingView: View {
                 ForEach(Goal.allCases) { g in
                     Button { goalRaw = g.rawValue } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: g.icon).font(.title2).foregroundStyle(.red)
-                                .frame(width: 48, height: 48).background(Color.red.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+                            Image(systemName: g.icon).font(.title2).foregroundStyle(Color.accent)
+                                .frame(width: 48, height: 48).background(Color.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(g.title).font(.headline).foregroundStyle(.primary)
                                 Text(g.blurb).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
@@ -109,8 +109,8 @@ struct OnboardingView: View {
                             Spacer(minLength: 0)
                         }
                         .padding(14)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(goalRaw == g.rawValue ? Color.red : .clear, lineWidth: 2))
+                        .background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(goalRaw == g.rawValue ? Color.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(goalRaw == g.rawValue ? .isSelected : [])
@@ -191,7 +191,7 @@ struct OnboardingView: View {
                 if !startPhotos.isEmpty { summaryRow("camera", "Photos", "\(startPhotos.count) starting photo\(startPhotos.count == 1 ? "" : "s")") }
                 if let g = base { summaryRow("mappin.and.ellipse", "Gym", "\(gymTitle.isEmpty ? g.name : gymTitle) · \(g.equipment.count) equipment") }
             }
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
             Text("Weigh-ins and photos are always one tap away under Check-in on Home.").font(.footnote).foregroundStyle(.secondary).padding(.top, 10)
         }
     }
@@ -204,12 +204,12 @@ struct OnboardingView: View {
             if let unit { Text(unit).foregroundStyle(.secondary) }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func summaryRow(_ icon: String, _ label: String, _ value: String) -> some View {
         HStack {
-            Image(systemName: icon).foregroundStyle(.red).frame(width: 28)
+            Image(systemName: icon).foregroundStyle(Color.accent).frame(width: 28)
             Text(label)
             Spacer()
             Text(value).foregroundStyle(.secondary).multilineTextAlignment(.trailing)

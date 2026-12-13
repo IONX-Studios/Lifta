@@ -76,7 +76,7 @@ struct BodyStatsCard: View {
                             .font(.subheadline).padding(.vertical, 6)
                     }
                     if let bf = b.bodyFat {
-                        HStack { Text("Best estimate").bold(); Spacer(); Text("\(fmtWeight(bf.value))% ±\(fmtWeight(bf.sd))").bold().foregroundStyle(.red) }
+                        HStack { Text("Best estimate").bold(); Spacer(); Text("\(fmtWeight(bf.value))% ±\(fmtWeight(bf.sd))").bold().foregroundStyle(Color.accent) }
                             .padding(.vertical, 6)
                     }
                 }
@@ -272,7 +272,7 @@ struct BodyStatsSheet: View {
                         HStack {
                             Text(n)
                             if ["Neck", "Waist"].contains(n) || (n == "Hips" && sexRaw == Sex.female.rawValue) {
-                                Text("body fat").font(.caption2.bold()).foregroundStyle(.red)
+                                Text("body fat").font(.caption2.bold()).foregroundStyle(Color.accent)
                             }
                             Spacer()
                             TextField("—", value: Binding(get: { tape[n] }, set: { tape[n] = $0 }), format: .number)
@@ -355,7 +355,7 @@ struct PhotoMatchView: View {
                                 Text(r.look).font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if photoBF == (r.lo + r.hi) / 2 { Image(systemName: "checkmark").foregroundStyle(.red) }
+                            if photoBF == (r.lo + r.hi) / 2 { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
                         }
                     }
                 }
@@ -407,7 +407,7 @@ struct TapeGuideView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(name).font(.headline)
-                    if needed { Text("BODY FAT").font(.caption2.bold()).foregroundStyle(.red) }
+                    if needed { Text("BODY FAT").font(.caption2.bold()).foregroundStyle(Color.accent) }
                 }
                 Text(how).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -438,7 +438,7 @@ struct TapeFigure: View {
             var p = Path()
             if arm { p.move(to: CGPoint(x: ox + 4 * s, y: yy)); p.addLine(to: CGPoint(x: ox + 16 * s, y: yy)) }
             else { p.move(to: CGPoint(x: ox + 4 * s, y: yy)); p.addLine(to: CGPoint(x: ox + 56 * s, y: yy)) }
-            gc.stroke(p, with: .color(.red), style: StrokeStyle(lineWidth: 2.5 * s, lineCap: .round))
+            gc.stroke(p, with: .color(Color.accent), style: StrokeStyle(lineWidth: 2.5 * s, lineCap: .round))
         }
         .accessibilityHidden(true)
     }

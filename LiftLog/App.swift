@@ -24,7 +24,6 @@ struct LiftLogApp: App {
         WindowGroup {
             RootView()
                 .environment(timer)
-                .preferredColorScheme(.dark)
         }
         .modelContainer(container)
     }
@@ -44,7 +43,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-enum Tab: Hashable { case home, workout, plans, exercises, progress }
+/// A workout link someone sent you.
+struct SharedPlan: Identifiable { let id = UUID(); let payload: PlanShare.Payload }
+
+enum Tab: Hashable { case home, workout, crew, progress, me }
 
 struct RootView: View {
     @AppStorage(Prefs.onboarded) private var onboarded = false
@@ -53,6 +55,9 @@ struct RootView: View {
     @Query(filter: #Predicate<Workout> { $0.end == nil }) private var active: [Workout]
     @Query(filter: #Predicate<Workout> { $0.end != nil }, sort: \Workout.start, order: .reverse) private var finished: [Workout]
     @State private var router = Router.shared
+    @AppStorage(AppTheme.key) private var themeRaw = AppTheme.ember.rawValue
+    @State private var pro = ProStore.shared
+    @State private var shared: SharedPlan?
     @Environment(\.modelContext) private var ctx
     @Environment(\.scenePhase) private var phase
 
@@ -64,20 +69,31 @@ struct RootView: View {
     }
 
     var body: some View {
+        let theme = AppTheme(rawValue: themeRaw) ?? .ember
         TabView(selection: $tab) {
             HomeView(tab: $tab).tabItem { Label("Home", systemImage: "house.fill") }.tag(Tab.home)
-            WorkoutTab().tabItem { Label("Workout", systemImage: "dumbbell.fill") }.tag(Tab.workout)
-            PlansView(tab: $tab).tabItem { Label("Plans", systemImage: "square.grid.2x2.fill") }.tag(Tab.plans)
-            ExercisesView().tabItem { Label("Exercises", systemImage: "list.bullet") }.tag(Tab.exercises)
+            WorkoutTab(tab: $tab).tabItem { Label("Workout", systemImage: "dumbbell.fill") }.tag(Tab.workout)
+            CrewView().tabItem { Label("Crew", systemImage: "person.2.fill") }.tag(Tab.crew)
             ProgressTab().tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }.tag(Tab.progress)
+            MeView().tabItem { Label("Me", systemImage: "person.crop.circle") }.tag(Tab.me)
         }
-        .tint(.red)
+        .id(themeRaw) // rebuild every view so static theme colors repaint
+        .tint(theme.accent)
+        .preferredColorScheme(theme.scheme)
+        .environment(pro)
+        .onAppear { TabBarLook.apply(theme) }
+        .onChange(of: themeRaw) { _, new in TabBarLook.apply(AppTheme(rawValue: new) ?? .ember) }
+        .task { await pro.start() }
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { _ in })) { OnboardingView() }
         .onChange(of: syncKey, initial: true) {
             PhoneSync.shared.push(active.first)
             LiveRest.sync(active.first, timer: timer)
         }
         .sheet(isPresented: $router.checkIn) { CheckInSheet(workout: finished.first) }
+        .sheet(item: $shared) { ImportPlanSheet(payload: $0.payload) }
+        .onOpenURL { url in
+            if let p = PlanShare.parse(url) { shared = SharedPlan(payload: p) } else { print("RootView: ignored link \(url.absoluteString.prefix(80))") }
+        }
         .onChange(of: phase, initial: true) { _, p in
             if p == .active { Task { await AlbumSync.sync(ctx) } } // pick up new photos in the linked album
         }

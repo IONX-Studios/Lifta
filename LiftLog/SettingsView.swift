@@ -43,7 +43,7 @@ struct SettingsView: View {
                         meso = on ? 5 : 0
                         if on { mesoStart = Date.now.timeIntervalSince1970 }
                     }))
-                    .tint(.red)
+                    .tint(Color.accent)
                     if meso > 1 {
                         Stepper("\(meso)-week blocks", value: $meso, in: 4...8)
                         let start = Date(timeIntervalSince1970: mesoStart)
@@ -57,7 +57,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Save to Apple Health", isOn: $health).tint(.red)
+                    Toggle("Save to Apple Health", isOn: $health).tint(Color.accent)
                         .onChange(of: health) { _, on in
                             guard on else { return }
                             Task {

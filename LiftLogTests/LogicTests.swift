@@ -330,3 +330,143 @@ final class DuoLogicTests: XCTestCase {
         XCTAssertEqual(BestShot.pick([old, close, star], newest: now), 4)
     }
 }
+
+final class RanksAndPlansTests: XCTestCase {
+    private let day: TimeInterval = 86_400
+
+    func testRankTiersAndDivisions() {
+        XCTAssertEqual(Rank(score: 0.2).title, "Iron II")
+        XCTAssertEqual(Rank(score: 0.70).title, "Gold III")
+        XCTAssertEqual(Rank(score: 0.84).title, "Gold I")
+        XCTAssertEqual(Rank(score: 1.0).title, "Diamond III")
+        XCTAssertEqual(Rank(score: 2.0).title, "Titan")
+        let r = Rank(score: 0.75) // Gold: 0.70–0.85, divisions every 0.05
+        XCTAssertEqual(r.title, "Gold II")
+        XCTAssertEqual(Rank.nextScore(after: r)!, 0.80, accuracy: 0.0001)
+    }
+
+    func testBenchRankForAdvancedMan() {
+        // 180 lb man, 270 lb bench max = 1.5× bodyweight = the "advanced" standard = Diamond III.
+        let ranks = Ranking.ranks(best: ["Barbell Bench Press": 270], holds: [:], bodyweight: 180, sex: .male)
+        XCTAssertEqual(ranks[.chest]?.title, "Diamond III")
+        XCTAssertNil(ranks[.legs], "no leg lifts logged")
+        XCTAssertNil(Ranking.overall(ranks), "overall needs 3 groups")
+    }
+
+    func testWomenUseLowerStandards() {
+        let man = Ranking.ranks(best: ["Barbell Bench Press": 135], holds: [:], bodyweight: 150, sex: .male)[.chest]!
+        let woman = Ranking.ranks(best: ["Barbell Bench Press": 135], holds: [:], bodyweight: 150, sex: .female)[.chest]!
+        XCTAssertGreaterThan(woman.tier, man.tier)
+    }
+
+    func testBodyweightLiftsRankButTopOutLow() {
+        let bw = 180.0
+        let e1 = Ranking.e1RM(weight: Ranking.load(exercise: "Push-up", weight: 0, bodyweight: bw), reps: 30)
+        let chest = Ranking.ranks(best: ["Push-up": e1], holds: [:], bodyweight: bw, sex: .male)[.chest]!
+        XCTAssertLessThanOrEqual(chest.tier, .gold)
+        XCTAssertGreaterThanOrEqual(chest.tier, .bronze)
+    }
+
+    func testCoreRankFromHolds() {
+        XCTAssertEqual(Ranking.ranks(best: [:], holds: ["Hollow Body Hold": 60], bodyweight: 180, sex: .male)[.core]?.tier, .diamond)
+        XCTAssertEqual(Ranking.ranks(best: [:], holds: ["Plank": 60], bodyweight: 180, sex: .male)[.core]?.tier, .iron)
+    }
+
+    func testBigJumpIsPendingUntilRepeated() {
+        let t0 = Date(timeIntervalSince1970: 0)
+        let jump = Ranking.confirmedBest([(t0, 200), (t0 + 7 * day, 205), (t0 + 14 * day, 260)])
+        XCTAssertEqual(jump.best, 205)
+        XCTAssertEqual(jump.pending, 260)
+        let repeated = Ranking.confirmedBest([(t0, 200), (t0 + 7 * day, 260), (t0 + 10 * day, 250)])
+        XCTAssertEqual(repeated.best, 250)
+        XCTAssertNil(repeated.pending)
+        let expired = Ranking.confirmedBest([(t0, 200), (t0 + 7 * day, 260), (t0 + 30 * day, 250)])
+        XCTAssertEqual(expired.best, 200, "260 was never repeated within 2 weeks")
+        XCTAssertEqual(expired.pending, 250, "250 is also a >10% jump over 200, so it waits for a repeat")
+    }
+
+    func testNewerPhotoWinsUnlessClearlyWorse() {
+        let old = Date(timeIntervalSince1970: 0), new = old + 30 * day
+        XCTAssertEqual(BestPhoto.pick([(old, 0.90, false), (new, 0.80, false)]), 1)
+        XCTAssertEqual(BestPhoto.pick([(old, 0.90, false), (new, 0.50, false)]), 0)
+        XCTAssertEqual(BestPhoto.pick([(old, 0.10, true), (new, 0.95, false)]), 0, "your star wins")
+        XCTAssertNil(BestPhoto.pick([]))
+    }
+
+    func testProgressionLadder() {
+        XCTAssertEqual(Progressions.easier(than: "Push-up"), "Knee Push-up")
+        XCTAssertEqual(Progressions.harder(than: "Knee Push-up"), "Push-up")
+        XCTAssertNil(Progressions.easier(than: "Wall Push-up"))
+        XCTAssertTrue(Progressions.readyToMoveUp(lastTwoSessions: [[12, 12, 12], [12, 13, 12]], topOfRange: 12))
+        XCTAssertFalse(Progressions.readyToMoveUp(lastTwoSessions: [[12, 10, 12], [12, 12, 12]], topOfRange: 12))
+        // Every ladder name is a real exercise.
+        let names = Set((Seed.library + Seed.more).map(\.0))
+        for name in Progressions.ladders.flatMap({ $0 }) { XCTAssertTrue(names.contains(name), name) }
+        for name in Splits.Kind.allCases.flatMap(Splits.slots).flatMap({ $0 }) { XCTAssertTrue(names.contains(name), name) }
+    }
+
+    func testSplitBuilderFitsGymAndLength() {
+        let all = Dictionary((Seed.library + Seed.more).map { ($0.0, $0.2) }, uniquingKeysWith: { a, _ in a })
+        let compound = Set((Seed.library + Seed.more).filter(\.4).map(\.0))
+        let push = Splits.build(.push, length: .normal, bodyweightOnly: false, available: all, compound: compound)
+        XCTAssertEqual(push.count, 5)
+        XCTAssertEqual(push.first?.0, "Barbell Bench Press")
+        let short = Splits.build(.push, length: .short, bodyweightOnly: false, available: all, compound: compound)
+        XCTAssertEqual(short.count, 4)
+        let bw = Splits.build(.push, length: .normal, bodyweightOnly: true, available: all, compound: compound)
+        XCTAssertEqual(bw.first?.0, "Push-up")
+        XCTAssertTrue(bw.allSatisfy { Splits.bodyweightEquipment.contains(all[$0.0] ?? "x") })
+        XCTAssertEqual(Set(push.map(\.0)).count, push.count, "no duplicates")
+    }
+
+    func testPlanShareRoundTripAndRejectsJunk() {
+        let p = PlanShare.Payload(name: "Leg Day", from: "Jordan", items: [.init(exercise: "Back Squat", sets: 3), .init(exercise: "Leg Press", sets: 99)])
+        let url = PlanShare.url(p)!
+        let back = PlanShare.parse(url)!
+        XCTAssertEqual(back.name, "Leg Day")
+        XCTAssertEqual(back.items.last?.sets, 10, "sets are clamped")
+        XCTAssertNil(PlanShare.parse(URL(string: "spotter://workout?d=not-base64!!")!))
+        XCTAssertNil(PlanShare.parse(URL(string: "https://example.com/workout?d=abc")!))
+    }
+
+    func testStreakFreezeForgivesOneMissedWeek() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 10))!
+        // Trained the last 2 weeks, missed one, trained the 5 weeks before that.
+        let weeksAgo = [0, 1, 3, 4, 5, 6, 7].map { cal.date(byAdding: .weekOfYear, value: -$0, to: now)! }
+        XCTAssertEqual(Streak.weeks(weeksAgo, now: now, calendar: cal), 2)
+        XCTAssertEqual(Streak.weeks(weeksAgo, now: now, calendar: cal, freezes: true), 2, "a freeze needs 4 straight weeks first")
+        let longer = [0, 1, 2, 3, 5, 6].map { cal.date(byAdding: .weekOfYear, value: -$0, to: now)! }
+        XCTAssertEqual(Streak.weeks(longer, now: now, calendar: cal, freezes: true), 6)
+        let twoMissed = [0, 1, 2, 3, 6].map { cal.date(byAdding: .weekOfYear, value: -$0, to: now)! }
+        XCTAssertEqual(Streak.weeks(twoMissed, now: now, calendar: cal, freezes: true), 4)
+    }
+}
+
+final class PoseFixTests: XCTestCase {
+    private func front(_ extra: [String: PoseScore.Joint]) -> [String: PoseScore.Joint] {
+        ["head_joint": (0.5, 0.82, 0.9), "left_eye_joint": (0.48, 0.84, 0.9),
+         "left_shoulder_1_joint": (0.32, 0.66, 0.9), "right_shoulder_1_joint": (0.68, 0.66, 0.9),
+         "left_upLeg_joint": (0.42, 0.22, 0.6), "right_upLeg_joint": (0.58, 0.22, 0.6)].merging(extra) { $1 }
+    }
+
+    func testLatSpreadNeedsBentElbows() {
+        let spread = PoseScore.read(front(["left_forearm_joint": (0.20, 0.45, 0.9), "right_forearm_joint": (0.80, 0.45, 0.9),
+                                           "left_hand_joint": (0.34, 0.24, 0.9), "right_hand_joint": (0.66, 0.24, 0.9)]))
+        XCTAssertEqual(spread?.label, "front-spread")
+        let armsOut = PoseScore.read(front(["left_forearm_joint": (0.22, 0.45, 0.9), "right_forearm_joint": (0.78, 0.45, 0.9),
+                                            "left_hand_joint": (0.16, 0.25, 0.9), "right_hand_joint": (0.84, 0.25, 0.9)]))
+        XCTAssertNotEqual(armsOut?.label, "front-spread", "straight arms held out is not a lat spread")
+    }
+
+    private func side(face: Double) -> [String: PoseScore.Joint] {
+        ["head_joint": (0.45, 0.84, face), "left_shoulder_1_joint": (0.50, 0.66, 0.9), "right_shoulder_1_joint": (0.56, 0.66, 0.6),
+         "right_forearm_joint": (0.62, 0.52, 0.9), "right_hand_joint": (0.52, 0.58, 0.9), "right_upLeg_joint": (0.52, 0.22, 0.6)]
+    }
+
+    func testSideChestNeedsChestTowardCamera() {
+        XCTAssertEqual(PoseScore.read(side(face: 0.9))?.label, "side-chest")
+        XCTAssertEqual(PoseScore.read(side(face: 0.1))?.label, "side-other", "turned away: the chest doesn't show")
+    }
+}

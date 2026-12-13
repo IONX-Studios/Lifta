@@ -253,7 +253,7 @@ struct VideoFramesSheet: View {
                                     if keep.contains(p.id) { keep.remove(p.id) } else { keep.insert(p.id) }
                                 } label: {
                                     Image(systemName: keep.contains(p.id) ? "checkmark.circle.fill" : "circle").font(.title2)
-                                        .foregroundStyle(keep.contains(p.id) ? Color.red : Color.secondary)
+                                        .foregroundStyle(keep.contains(p.id) ? Color.accent : Color.secondary)
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -327,7 +327,7 @@ struct VideoFramesSheet: View {
                     }
                     ForEach(frames.indices, id: \.self) { i in
                         if let r = frames[i].read, r.rejected == nil, r.flex >= 0.6 {
-                            Rectangle().fill(Color.red).frame(width: max(2, g.size.width / CGFloat(max(frames.count, 1))), height: 5)
+                            Rectangle().fill(Color.accent).frame(width: max(2, g.size.width / CGFloat(max(frames.count, 1))), height: 5)
                                 .offset(x: g.size.width * CGFloat(frames[i].time / max(duration, 0.1)))
                         }
                     }
@@ -347,7 +347,7 @@ struct VideoFramesSheet: View {
                         Button { if tags.contains(t) { tags.removeAll { $0 == t } } else { tags.append(t) } } label: {
                             Text(t).font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 6)
                                 .foregroundStyle(tags.contains(t) ? Color.white : Color.primary)
-                                .background(tags.contains(t) ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                                .background(tags.contains(t) ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
                         }
                         .buttonStyle(.borderless)
                     }

@@ -111,13 +111,13 @@ struct PoseSessionView: View {
                 }
                 HStack(spacing: 6) {
                     ForEach(poses.indices, id: \.self) { i in
-                        Capsule().fill(i < index ? Color.red : i == index ? Color.white : Color.white.opacity(0.3)).frame(height: 4)
+                        Capsule().fill(i < index ? Color.accent : i == index ? Color.white : Color.white.opacity(0.3)).frame(height: 4)
                     }
                 }
                 Button { running ? finishEarly() : begin() } label: {
                     Text(running ? "Finish now" : "Start · \(poses.count) poses, about \(poses.count * (setup + hold)) s")
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
-                        .background(running ? Color.white.opacity(0.2) : Color.red, in: RoundedRectangle(cornerRadius: 14))
+                        .background(running ? Color.white.opacity(0.2) : Color.accent, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .disabled(rec.denied)
                 if !running {
@@ -148,7 +148,7 @@ struct PoseSessionView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(index + 1) of \(poses.count) · \(p.name)").font(.headline)
                 Text(p.cue).font(.subheadline)
-                Text(p.tags.joined(separator: " · ")).font(.caption.bold()).foregroundStyle(.red)
+                Text(p.tags.joined(separator: " · ")).font(.caption.bold()).foregroundStyle(Color.accent)
             }
         }
         .padding(12)
@@ -243,10 +243,10 @@ struct PoseExample: View {
             gc.fill(Path(ellipseIn: CGRect(x: h.x - 8 * s, y: h.y - 8 * s, width: 16 * s, height: 16 * s)), with: .color(.white))
             if pose.hasPrefix("front") || pose == "abs-thigh" {
                 // Face dot so front and back views differ.
-                gc.fill(Path(ellipseIn: CGRect(x: h.x - 2 * s, y: h.y - 1 * s, width: 4 * s, height: 4 * s)), with: .color(.red))
+                gc.fill(Path(ellipseIn: CGRect(x: h.x - 2 * s, y: h.y - 1 * s, width: 4 * s, height: 4 * s)), with: .color(Color.accent))
             }
             if pose.hasPrefix("side") {
-                gc.fill(Path(ellipseIn: CGRect(x: h.x + 4 * s, y: h.y - 1 * s, width: 4 * s, height: 4 * s)), with: .color(.red))
+                gc.fill(Path(ellipseIn: CGRect(x: h.x + 4 * s, y: h.y - 1 * s, width: 4 * s, height: 4 * s)), with: .color(Color.accent))
             }
         }
         .accessibilityLabel("Example of the \(PhysiquePose.named(pose)?.name ?? "pose")")

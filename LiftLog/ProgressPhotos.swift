@@ -62,7 +62,7 @@ struct PhotosView: View {
                             Button { filter = t } label: {
                                 Text(t).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
                                     .foregroundStyle(filter == t ? Color.white : Color.primary)
-                                    .background(filter == t ? Color.red : Color(.tertiarySystemFill), in: Capsule())
+                                    .background(filter == t ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
                             }
                         }
                     }
@@ -272,7 +272,16 @@ struct PhotoDetailSheet: View {
                         }
                     }
                 }
-                if let p = log.pose.flatMap(PhysiquePose.named) { Section { Label(p.name, systemImage: "figure.arms.open") } }
+                Section {
+                    Picker(selection: Binding(get: { log.pose ?? "" }, set: { id in
+                        log.pose = id.isEmpty ? nil : id
+                        // The pose's own tags replace guesses that came with the old pose.
+                        if let p = PhysiquePose.named(id) { log.tags = p.tags }
+                    })) {
+                        Text("Not a set pose").tag("")
+                        ForEach(PhysiquePose.all) { p in Text(p.name).tag(p.id) }
+                    } label: { Label("Pose", systemImage: "figure.arms.open") }
+                } footer: { Text("Wrong pose? Pick the right one. The Best tab uses this.") }
                 Section("Shows") {
                     ForEach(PhotoTag.all, id: \.self) { t in
                         Button {
@@ -283,7 +292,7 @@ struct PhotoDetailSheet: View {
                             HStack {
                                 Text(t).foregroundStyle(.primary)
                                 Spacer()
-                                if log.allTags.contains(t) { Image(systemName: "checkmark").foregroundStyle(.red) }
+                                if log.allTags.contains(t) { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
                             }
                         }
                     }

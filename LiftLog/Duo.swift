@@ -265,7 +265,7 @@ struct PartnerSheet: View {
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
-                                        if workout.partnerUID == p.uid { Image(systemName: "checkmark").foregroundStyle(.red) }
+                                        if workout.partnerUID == p.uid { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
                                     }
                                     .padding(12).contentShape(Rectangle())
                                 }
@@ -350,7 +350,7 @@ struct PartnerSheet: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .background(primary ? Color.red : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+        .background(primary ? Color.accent : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func pick(_ p: Partner) {
@@ -465,7 +465,7 @@ struct DuoRestBars: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             VStack(spacing: 8) {
-                row("YOU", .red, timer.start, timer.target, tl.date)
+                row("YOU", Color.accent, timer.start, timer.target, tl.date)
                 row(partnerName.uppercased(), .blue, partnerStart, partnerTarget, tl.date)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)

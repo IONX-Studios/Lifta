@@ -132,7 +132,7 @@ struct AlbumPickerSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Toggle("Import what's already in it", isOn: $importExisting).tint(.red)
+                    Toggle("Import what's already in it", isOn: $importExisting).tint(Color.accent)
                 } footer: {
                     Text("New photos and videos you add to the album are imported each time you open Lifta, with suggested muscle tags to check. Videos become their best pose frames; the videos stay in Photos.")
                 }
@@ -150,7 +150,7 @@ struct AlbumPickerSheet: View {
                             HStack {
                                 Text(a.name).foregroundStyle(.primary)
                                 Spacer()
-                                if AlbumSync.name == a.name { Image(systemName: "checkmark").foregroundStyle(.red) }
+                                if AlbumSync.name == a.name { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
                             }
                         }
                     }

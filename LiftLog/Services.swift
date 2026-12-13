@@ -15,7 +15,7 @@ import UserNotifications
                                       WorkoutExercise.self, SetLog.self, BodyLog.self, MuscleFeedback.self, Measurement.self,
                                       Partner.self, PartnerSet.self)
         } catch {
-            fatalError("Could not open the LiftLog database: \(error)")
+            fatalError("Could not open the Lifta database: \(error)")
         }
     }()
     static let timer = RestTimer()
@@ -132,7 +132,7 @@ enum HealthSync {
             return nil
         } catch {
             print("HealthSync: authorization failed: \(error)")
-            return "This install can't use Apple Health (\(error.localizedDescription)). Install the LiftLog-health build from SideStore to enable it."
+            return "This install can't use Apple Health (\(error.localizedDescription)). Install the Lifta-health build from SideStore to enable it."
         }
     }
 
