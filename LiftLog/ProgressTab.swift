@@ -447,7 +447,7 @@ struct WorkoutSummary: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let mine = logs.filter { $0.hasPhoto && ($0.workoutStart == workout.start || Calendar.current.isDate($0.date, inSameDayAs: workout.start)) }
+        let mine = logs.filter { $0.hasPhoto && $0.flag == nil && ($0.workoutStart == workout.start || Calendar.current.isDate($0.date, inSameDayAs: workout.start)) }
         List {
             Section {
                 if !mine.isEmpty {
@@ -580,7 +580,7 @@ struct CompareSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let ps = logs.filter { $0.allTags.contains(tag) && $0.hasPhoto }
+        let ps = logs.filter { $0.allTags.contains(tag) && $0.hasPhoto && $0.flag == nil }
         NavigationStack {
             VStack(spacing: 12) {
                 Picker("Body part", selection: $tag) { ForEach(PhotoTag.all, id: \.self) { Text($0) } }.pickerStyle(.menu)

@@ -334,7 +334,7 @@ struct PhotoMatchView: View {
     @AppStorage(Prefs.photoBFSpread) private var spread = 0.0
 
     var body: some View {
-        let latest = logs.first { $0.hasPhoto && ($0.allTags.contains("Front") || $0.allTags.contains("Chest")) } ?? logs.first { $0.hasPhoto }
+        let latest = logs.first { $0.hasPhoto && $0.flag == nil && ($0.allTags.contains("Front") || $0.allTags.contains("Chest")) } ?? logs.first { $0.hasPhoto && $0.flag == nil }
         List {
             if let l = latest, let d = l.photo, let img = UIImage(data: d) {
                 Section {

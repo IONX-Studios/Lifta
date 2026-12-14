@@ -55,6 +55,8 @@ import SwiftData
     var name: String
     var isCustom: Bool
     var created: Date
+    /// Pinned workouts sit at the top of My workouts.
+    var pinned: Bool = false
     @Relationship(deleteRule: .cascade, inverse: \PlanItem.plan) var items: [PlanItem] = []
 
     init(name: String, isCustom: Bool) {
@@ -276,6 +278,14 @@ extension PartnerSet: LoggableSet {}
     var hasPhoto: Bool = false
     /// Small JPEG for grids (Thumbs.make). Older photos get one at launch.
     @Attribute(.externalStorage) var thumb: Data?
+    /// Your note on this photo ("3 weeks off", "first cut week"…).
+    var note: String = ""
+    /// Hidden from your photos until you decide: "notYou" (someone else) or "notGym" (clothed, not a physique shot).
+    var flag: String?
+    /// PhotoCheck version this photo was last checked with (date, pose, tags, who).
+    var checked: Int = 0
+    /// Face fingerprint (archived VNFeaturePrintObservation) used to tell you from other people.
+    @Attribute(.externalStorage) var facePrint: Data?
 
     var allTags: [String] { tags.isEmpty ? [tag] : tags }
 

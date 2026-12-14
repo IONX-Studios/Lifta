@@ -15,18 +15,26 @@ struct ExercisesView: View {
         let gym = gyms.current(gymName)
         NavigationStack {
             List {
-                FlowLayout(spacing: 6).callAsFunction {
-                        ForEach(["All", "Liked"] + muscleOrder, id: \.self) { m in
-                            Button { muscle = m } label: {
-                                Text(m).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-                                    .foregroundStyle(m == muscle ? Color.white : Color.primary)
-                                    .background(m == muscle ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
-                            }
-                            .buttonStyle(.borderless)
+                // A few quick filters, the rest in a dropdown; gym filter on the right.
+                HStack(spacing: 6) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(quick, id: \.self) { m in chip(m) }
+                            if !quick.contains(muscle) { chip(muscle) }
                         }
+                    }
+                    Menu {
+                        Picker("Muscle", selection: $muscle) {
+                            ForEach(["All", "Liked"] + muscleOrder, id: \.self) { Text($0).tag($0) }
+                        }
+                        Toggle("Only what \(gym?.name ?? "this gym") has", isOn: $onlyHere)
+                    } label: {
+                        Label("Filters", systemImage: onlyHere ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                            .labelStyle(.iconOnly).font(.title2)
+                    }
+                    .accessibilityLabel("Filters")
                 }
-                .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                Toggle("Only what \(gym?.name ?? "this gym") has", isOn: $onlyHere)
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 let swaps = all.filter { $0.replacedBy != nil }
                 if !swaps.isEmpty && muscle == "All" && query.isEmpty {
                     Section("Your swaps") {
@@ -72,15 +80,33 @@ struct ExercisesView: View {
             }
             .searchable(text: $query, prompt: "Search \(all.count) exercises")
             .navigationTitle("Exercises")
-            .toolbar {
-                Button { adding = true } label: { Text("+ New exercise").font(.subheadline.bold()) }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Color.accent)
+            .safeAreaInset(edge: .bottom) {
+                HStack {
+                    Spacer()
+                    Button { adding = true } label: {
+                        Label("New exercise", systemImage: "plus").font(.subheadline.bold()).padding(.horizontal, 18).frame(height: 48)
+                            .foregroundStyle(Color.onAccent).background(Color.accent, in: Capsule()).shadow(radius: 6, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 20).padding(.bottom, 8)
             }
             .sheet(isPresented: $adding) { NewExerciseSheet() }
         }
     }
 
     private func matches(_ e: Exercise) -> Bool { ExerciseSearch.matches(e.name, query) }
+
+    private let quick = ["All", "Liked", "Chest", "Back", "Shoulders", "Quads"]
+
+    private func chip(_ m: String) -> some View {
+        Button { muscle = m } label: {
+            Text(m).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                .foregroundStyle(m == muscle ? Color.onAccent : Color.primary)
+                .background(m == muscle ? Color.accent : Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.borderless)
+    }
 }
 
 struct ExercisePicker: View {

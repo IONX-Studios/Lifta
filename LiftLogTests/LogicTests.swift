@@ -605,3 +605,33 @@ final class Round4Tests: XCTestCase {
         XCTAssertEqual(p.boundingRect.width, 10, accuracy: 0.01)
     }
 }
+
+final class Round5Tests: XCTestCase {
+    func testSkinAcrossTones() {
+        XCTAssertTrue(PhotoCheck.isSkin(224, 172, 140))   // light
+        XCTAssertTrue(PhotoCheck.isSkin(110, 70, 50))     // dark
+        XCTAssertFalse(PhotoCheck.isSkin(40, 60, 150))    // blue shirt
+        XCTAssertFalse(PhotoCheck.isSkin(128, 128, 128))  // grey
+    }
+
+    func testCoveredLegsLoseLegTags() {
+        let jeans = PhotoCheck.Skin(torso: 0.6, arms: 0.7, thighs: 0.05, shins: 0.0)
+        XCTAssertEqual(PhotoCheck.tags(["Front", "Chest", "Quads", "Calves"], skin: jeans), ["Front", "Chest"])
+        XCTAssertTrue(PhotoCheck.showsPhysique(jeans))
+        let workShirt = PhotoCheck.Skin(torso: 0.02, arms: 0.1, thighs: 0, shins: 0)
+        XCTAssertFalse(PhotoCheck.showsPhysique(workShirt))
+    }
+
+    func testStrangerFaces() {
+        XCTAssertFalse(PhotoCheck.isSomeoneElse(nearest: 2, refSpread: 0.3, refCount: 2))   // too few of your faces yet
+        XCTAssertTrue(PhotoCheck.isSomeoneElse(nearest: 0.9, refSpread: 0.3, refCount: 5))
+        XCTAssertFalse(PhotoCheck.isSomeoneElse(nearest: 0.4, refSpread: 0.3, refCount: 5))
+    }
+
+    func testRankDetailUsesRealLift() {
+        let d = Ranking.detail(Ranking.bench, best: ["Machine Chest Press": 300, "Barbell Bench Press": 200], bodyweight: 180, sex: .male)
+        XCTAssertEqual(d?.exercise, "Barbell Bench Press")
+        XCTAssertEqual(d?.equivalent, 200)
+        XCTAssertTrue(d.map { $0.percentile > 0 && $0.percentile < 1 } ?? false)
+    }
+}

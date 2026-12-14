@@ -262,7 +262,7 @@ struct HomeView: View {
             r.append(Suggestion(icon: "scalemass", tint: .green, title: "Log your weight",
                                 detail: lastWeigh == nil ? "No weigh-ins yet" : "Last weigh-in \(daysSince(lastWeigh)) days ago") { sheet = .checkIn })
         }
-        let lastPhoto = logs.first { $0.hasPhoto }?.date
+        let lastPhoto = logs.first { $0.hasPhoto && $0.flag == nil }?.date
         if goal.tracksBody, daysSince(lastPhoto) >= 7 {
             r.append(Suggestion(icon: "camera", tint: .purple, title: "Add a progress photo",
                                 detail: lastPhoto == nil ? "Take a starting photo" : "\(daysSince(lastPhoto)) days since the last one") { sheet = .checkIn })

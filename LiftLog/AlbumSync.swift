@@ -13,6 +13,8 @@ import Vision
     static let libraryBatch = 400
     static var name: String? { UserDefaults.standard.string(forKey: nameKey) }
     private static var running = false
+    /// Set to stop a running import early (e.g. you linked a different album).
+    static var stopRequested = false
     /// Photos looked at so far in this session (for the progress text).
     static var scanned = 0
     static var isRunning: Bool { running }
@@ -34,7 +36,7 @@ import Vision
         let d = UserDefaults.standard
         d.set(id, forKey: idKey)
         d.set(name, forKey: nameKey)
-        d.set(importExisting ? (start?.timeIntervalSince1970 ?? 0) : Date.now.timeIntervalSince1970, forKey: syncedKey)
+        d.set(importExisting ? (start.map { max($0.timeIntervalSince1970, 0) } ?? 0) : Date.now.timeIntervalSince1970, forKey: syncedKey)
     }
 
     /// With All Photos allowed and nothing linked yet, scan the whole library for gym shots automatically
@@ -42,9 +44,19 @@ import Vision
     static func autoLink(_ ctx: ModelContext) {
         guard UserDefaults.standard.string(forKey: idKey) == nil, !UserDefaults.standard.bool(forKey: "albumAutoOff"),
               PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
-        let first = Store.all(Workout.self, ctx).map(\.start).min()
-        link(id: libraryID, name: "Whole library", importExisting: true,
-             from: first?.addingTimeInterval(-30 * 86_400) ?? Date.now.addingTimeInterval(-365 * 86_400))
+        link(id: libraryID, name: "Whole library", importExisting: true, from: .distantPast)
+    }
+
+    /// Stops any running import and waits for it to finish, so a newly linked album starts cleanly.
+    static func stopAndWait() async {
+        stopRequested = true
+        while running { try? await Task.sleep(nanoseconds: 150_000_000) }
+        stopRequested = false
+    }
+
+    /// Start the whole-library scan over from your oldest photo (photos already in Lifta are skipped).
+    static func rescanLibrary() {
+        link(id: libraryID, name: "Whole library", importExisting: true, from: .distantPast)
     }
 
     static func unlink() {
@@ -72,12 +84,17 @@ import Vision
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         let library = id == libraryID
         guard status == .authorized || status == .limited else { return 0 }
+        // Older versions only scanned from a month before your first workout; go back over the whole library once.
+        if library, !d.bool(forKey: "libraryFullScan") { d.set(0, forKey: syncedKey); d.set(true, forKey: "libraryFullScan") }
         let album = library ? nil : PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject
         guard library || album != nil else { return 0 }
         running = true
         defer { running = false }
         let have = Set(Store.all(BodyLog.self, ctx).compactMap(\.assetID).map { String($0.split(separator: "#").first ?? "") })
         let workouts = Store.all(Workout.self, ctx).filter { $0.end != nil }
+        // Your face, from photos you kept: library finds of someone else are skipped.
+        let refs = Store.all(BodyLog.self, ctx).filter { !$0.needsReview && $0.flag == nil }.compactMap(\.facePrint).suffix(24).compactMap(PhotoCheck.decode)
+        let refSpread = PhotoCheck.spread(refs)
         var added = 0
         // The whole library goes a batch at a time until it's done (or you leave the app).
         while true {
@@ -95,16 +112,19 @@ import Vision
             PHAsset.fetchAssets(with: .image, options: opts).enumerateObjects { a, _, _ in assets.append(a) }
         }
         for a in assets {
+            if stopRequested || d.string(forKey: idKey) != id { break }
             defer { if let c = a.creationDate { d.set(c.timeIntervalSince1970, forKey: syncedKey) } }
             guard !have.contains(a.localIdentifier) else { continue }
             let date = a.creationDate ?? .now
             let trained = workouts.first { Calendar.current.isDate($0.start, inSameDayAs: date) }?.sortedEntries.map { PhotoTag.forMuscle($0.muscle) } ?? []
             if library {
-                // Check a small copy first (fast); only gym photos get loaded in full.
-                guard let small = await smallImage(a), let cg = small.cgImage else { continue }
-                let o = GymPhoto.orientation(small)
-                guard let r = await Task.detached(priority: .utility, operation: { GymPhoto.check(cg, orientation: o) }).value,
-                      let data = await imageData(a), let ui = UIImage(data: data),
+                // Check a small copy first (fast); only gym photos of you get loaded in full.
+                guard let small = await smallImage(a), let cg = PhotoCheck.upright(small, maxSide: 768) else { continue }
+                guard let found = await Task.detached(priority: .utility, operation: { GymPhoto.check(cg) }).value else { continue }
+                let r = found.read
+                if let f = found.face.flatMap(PhotoCheck.decode), !refs.isEmpty,
+                   PhotoCheck.isSomeoneElse(nearest: refs.compactMap { PhotoCheck.distance(f, $0) }.min() ?? 0, refSpread: refSpread, refCount: refs.count) { continue }
+                guard let data = await imageData(a), let ui = UIImage(data: data),
                       let jpeg = ui.preparingThumbnail(of: GymPhoto.fit(ui.size, 2048))?.jpegData(compressionQuality: 0.7) ?? ui.jpegData(compressionQuality: 0.7)
                 else { continue }
                 Store.savePhotos([PendingPhoto(data: jpeg, tags: r.tags, date: date, score: ui.cgImage.map { PoseEngine.stillScore($0, r) } ?? 0,
@@ -115,7 +135,7 @@ import Vision
                     ? ui.preparingThumbnail(of: CGSize(width: ui.size.width * 2048 / max(ui.size.width, ui.size.height),
                                                        height: ui.size.height * 2048 / max(ui.size.width, ui.size.height))) ?? ui : ui
                 guard let jpeg = small.jpegData(compressionQuality: 0.7) else { continue }
-                let r = VideoFrames.read(ui: ui)
+                let r = PhotoCheck.upright(ui).flatMap { PhotoCheck.read($0).read }
                 let tags = r.flatMap { $0.rejected == nil && !$0.tags.isEmpty ? $0.tags : nil } ?? ["Front"]
                 Store.savePhotos([PendingPhoto(data: jpeg, tags: tags, date: date, score: ui.cgImage.map { PoseEngine.stillScore($0, r) } ?? 0,
                                                pose: r?.label.isEmpty == false ? r?.label : nil, assetID: a.localIdentifier)],
@@ -139,7 +159,7 @@ import Vision
             }
         }
         scanned += assets.count
-        if !library || assets.count < libraryBatch || UIApplication.shared.applicationState == .background { break }
+        if !library || assets.count < libraryBatch || stopRequested || d.string(forKey: idKey) != id { break }
         await Task.yield()
         }
         return added
@@ -158,7 +178,7 @@ import Vision
     private static func smallImage(_ a: PHAsset) async -> UIImage? {
         await withCheckedContinuation { c in
             let o = PHImageRequestOptions()
-            o.isNetworkAccessAllowed = false   // skip photos only in iCloud for the quick check
+            o.isNetworkAccessAllowed = true    // iCloud-only photos too (a small copy downloads quickly)
             o.deliveryMode = .highQualityFormat
             o.resizeMode = .fast
             o.isSynchronous = false
@@ -203,7 +223,7 @@ struct AlbumPickerSheet: View {
                         }
                     }
                 } footer: {
-                    Text("Lifta looks through your photos for gym shots of you: one person filling the frame, in a clear physique pose, and either flexing or in a gym. Everything else is skipped. Found photos wait in Review for you to confirm. Big libraries are checked 400 photos at a time each time you open the app.")
+                    Text("Lifta looks through every photo, oldest first, for gym shots of you: one person filling the frame, skin showing, in a clear physique pose, and either flexing or in a gym. Clothed photos and other people are skipped. Found photos wait in Review. It keeps going while Lifta is open and picks up where it left off.")
                 }
                 if busy { HStack { ProgressView(); Text("Importing…").foregroundStyle(.secondary) } }
                 if let note { Text(note).foregroundStyle(.secondary) }
@@ -239,11 +259,9 @@ struct AlbumPickerSheet: View {
     }
 
     private func pick(_ id: String, _ name: String) async {
-        // Whole library: start from your first workout (or a year back), not your whole camera roll history.
-        let first = Store.all(Workout.self, ctx).map(\.start).min()
-        let start = id == AlbumSync.libraryID ? (first?.addingTimeInterval(-30 * 86_400) ?? Date.now.addingTimeInterval(-365 * 86_400)) : nil
-        AlbumSync.link(id: id, name: name, importExisting: importExisting, from: start)
         busy = true
+        await AlbumSync.stopAndWait()   // a running library scan would otherwise block this album
+        AlbumSync.link(id: id, name: name, importExisting: importExisting, from: nil)
         let n = await AlbumSync.sync(ctx)
         busy = false
         note = "Linked \u{201C}\(name)\u{201D}. \(n) photo\(n == 1 ? "" : "s") imported."
@@ -257,8 +275,11 @@ struct AlbumPickerSheet: View {
 enum GymPhoto {
     static let gymWords = ["gym", "fitness", "exercise", "weight", "dumbbell", "barbell", "locker", "sport", "athlet", "bodybuild"]
 
-    static func check(_ img: CGImage, orientation: CGImagePropertyOrientation) -> PoseRead? {
-        guard let r = PoseEngine.read(img, orientation: orientation), r.isPose, r.quality >= 0.5, r.framing >= 0.55 else { return nil }
+    /// `img` must be upright (PhotoCheck.upright). Returns the read (tags trimmed to what's bare) and the face print.
+    static func check(_ img: CGImage) -> (read: PoseRead, face: Data?)? {
+        let (read, skin) = PhotoCheck.read(img)
+        guard let r = read, r.isPose, r.quality >= 0.5, r.framing >= 0.55, PhotoCheck.showsPhysique(skin) else { return nil }
+        let orientation = CGImagePropertyOrientation.up
         let people = VNDetectHumanRectanglesRequest()
         people.upperBodyOnly = false
         let scene = VNClassifyImageRequest()
@@ -270,7 +291,7 @@ enum GymPhoto {
         let big = (people.results ?? []).filter { $0.boundingBox.height >= 0.45 }
         guard big.count == 1 else { return nil }
         let gymScene = (scene.results ?? []).contains { o in o.confidence >= 0.3 && gymWords.contains { o.identifier.lowercased().contains($0) } }
-        return r.flex >= 0.8 || gymScene ? r : nil
+        return r.flex >= 0.8 || gymScene ? (r, PhotoCheck.facePrint(img)) : nil
     }
 
     static func orientation(_ ui: UIImage) -> CGImagePropertyOrientation {

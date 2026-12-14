@@ -170,6 +170,27 @@ enum Ranking {
         return eq.map { percentile($0, median: median(s, bodyweight: bodyweight, sex: sex, age: age)) }
     }
 
+    /// Why a standard scored what it did: the lift that counted, its estimated max, and the world median for you.
+    struct Detail: Equatable {
+        let standard: String
+        let exercise: String
+        /// Your estimated max on `exercise` (lbs, bodyweight included).
+        let lift: Double
+        /// Converted to the standard lift (what's compared).
+        let equivalent: Double
+        let median: Double
+        let percentile: Double
+    }
+
+    static func detail(_ s: Standard, best: [String: Double], bodyweight: Double, sex: Sex, age: Int? = nil) -> Detail? {
+        guard bodyweight > 0 else { return nil }
+        let candidates = s.members.compactMap { name, k in best[name].map { (name, $0, $0 * k) } }
+        let mains = candidates.filter { Standard.mains.contains($0.0) }
+        guard let pick = (mains.isEmpty ? candidates : mains).max(by: { $0.2 < $1.2 }) else { return nil }
+        let med = median(s, bodyweight: bodyweight, sex: sex, age: age)
+        return Detail(standard: s.name, exercise: pick.0, lift: pick.1, equivalent: pick.2, median: med, percentile: percentile(pick.2, median: med))
+    }
+
     /// best: exercise → best estimated max (lbs, bodyweight included). holds: exercise → best seconds or reps.
     static func ranks(best: [String: Double], holds: [String: Double], bodyweight: Double, sex: Sex, age: Int? = nil) -> [RankGroup: Rank] {
         var out: [RankGroup: Rank] = [:]

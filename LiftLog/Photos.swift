@@ -85,11 +85,10 @@ struct PhotoBatch: View {
     @State private var items: [PhotosPickerItem] = []
     @State private var camera = false
     @State private var posing = false
-    /// Picked videos, opened one after another in the frame picker.
-    @State private var videos: [PhotosPickerItem] = []
+    /// A guided posing recording, opened in the frame picker.
     @State private var video: VideoJob?
-    @State private var videoCount = 0
-    @State private var videoDone = 0
+    /// Picked videos, all read at once in one scrollable review.
+    @State private var batch: VideoBatch?
 
     var body: some View {
             if showAdded && !added.isEmpty {
@@ -114,31 +113,37 @@ struct PhotoBatch: View {
             Button { camera = true } label: { Label("Take photos", systemImage: "camera") }
             Button { posing = true } label: { Label("Record a posing video", systemImage: "video.badge.waveform") }
             // Modifiers go on one row only: on a Group they'd attach to every row and the sheets would fight and close.
-            PhotosPicker(selection: $items, maxSelectionCount: 30, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
+            PhotosPicker(selection: $items, maxSelectionCount: nil, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
                 Label("Upload photos & videos", systemImage: "photo.on.rectangle")
             }
         .onChange(of: items) { _, new in
             guard !new.isEmpty else { return }
+            let vids = new.filter { $0.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) }
+            if !vids.isEmpty { batch = VideoBatch(items: vids) }
+            let photos = new.filter { i in !vids.contains(where: { $0 == i }) }
+            items = []
             Task {
+                // Saved a few at a time so a big pick shows up as it goes and never holds everything in memory.
                 var ps: [PendingPhoto] = []
-                for i in new {
-                    if i.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                        if videos.isEmpty && video == nil { videoCount = 0; videoDone = 0 }
-                        videos.append(i); videoCount += 1
-                        continue
+                for i in photos {
+                    guard let d = try? await i.loadTransferable(type: Data.self) else { continue }
+                    let date = PhotoCheck.assetDate(i.itemIdentifier) ?? Store.photoDate(d) ?? .now
+                    let p = await Task.detached(priority: .userInitiated) { () -> PendingPhoto? in
+                        guard let ui = UIImage(data: d), let jpeg = (ui.preparingThumbnail(of: GymPhoto.fit(ui.size, 2048)) ?? ui).jpegData(compressionQuality: 0.7) else { return nil }
+                        let up = PhotoCheck.upright(ui)
+                        let read = up.flatMap { PhotoCheck.read($0).read }
+                        return PendingPhoto(data: jpeg, tags: read.flatMap { $0.rejected == nil && !$0.tags.isEmpty ? $0.tags : nil } ?? [],
+                                            date: date, score: up.map { PoseEngine.stillScore($0, read) } ?? 0,
+                                            pose: read?.isPose == true ? read?.label : nil)
+                    }.value
+                    if var p {
+                        if p.tags.isEmpty { p.tags = [defaultTag] }
+                        p.assetID = i.itemIdentifier
+                        ps.append(p)
                     }
-                    if let d = try? await i.loadTransferable(type: Data.self) {
-                        let jpeg = UIImage(data: d)?.jpegData(compressionQuality: 0.7) ?? d
-                        let ui = UIImage(data: jpeg)
-                        let read = ui.flatMap(VideoFrames.read(ui:))
-                        ps.append(PendingPhoto(data: jpeg, tags: read.flatMap { $0.rejected == nil && !$0.tags.isEmpty ? $0.tags : nil } ?? [defaultTag],
-                                               date: Store.photoDate(d) ?? .now, score: ui?.cgImage.map { PoseEngine.stillScore($0, read) } ?? 0,
-                                               pose: read?.label.isEmpty == false ? read?.label : nil, assetID: i.itemIdentifier))
-                    }
+                    if ps.count >= 10 { save(ps); ps = [] }
                 }
                 save(ps)
-                items = []
-                nextVideo()
             }
         }
         .fullScreenCover(isPresented: $camera) {
@@ -150,9 +155,10 @@ struct PhotoBatch: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { video = VideoJob(item: nil, url: url, windows: windows, progress: nil) }
             }
         }
-        .sheet(item: $video, onDismiss: nextVideo) { job in
+        .sheet(item: $video) { job in
             VideoFramesSheet(muscles: muscles, initial: job.item, initialURL: job.url, windows: job.windows, progress: job.progress) { save($0) }
         }
+        .sheet(item: $batch) { b in VideoBatchSheet(items: b.items, muscles: muscles) { save($0) } }
     }
 
     private func save(_ ps: [PendingPhoto]) {
@@ -160,11 +166,137 @@ struct PhotoBatch: View {
         added += Store.savePhotos(ps, workoutStart: workoutStart, ctx)
     }
 
-    private func nextVideo() {
-        guard video == nil, !videos.isEmpty else { return }
-        let item = videos.removeFirst()
-        videoDone += 1
-        video = VideoJob(item: item, url: nil, windows: [], progress: videoCount > 1 ? "\(videoDone) of \(videoCount)" : nil)
+}
+
+struct VideoBatch: Identifiable {
+    let id = UUID()
+    let items: [PhotosPickerItem]
+}
+
+/// Every picked video read at once: suggestions appear per video as soon as each is ready, all in one scroll.
+/// Tick what to keep, then Save. A video with no clear pose can be scrubbed by hand.
+struct VideoBatchSheet: View {
+    let items: [PhotosPickerItem]
+    var muscles: [String] = []
+    var onSave: ([PendingPhoto]) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    struct Job: Identifiable {
+        let id = UUID()
+        var url: URL?
+        var assetID: String?
+        var ready = false
+        var failed = false
+        var photos: [PendingPhoto] = []
+    }
+    @State private var jobs: [Job] = []
+    @State private var keep: Set<UUID> = []
+    @State private var scrubbing: VideoJob?
+
+    private var chosen: [PendingPhoto] { jobs.flatMap(\.photos).filter { keep.contains($0.id) } }
+    private var focus: [String] { muscles.map(PhotoTag.forMuscle).reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let done = jobs.filter(\.ready).count
+                if done < jobs.count {
+                    HStack { ProgressView(); Text("Reading \(jobs.count) videos · \(done) done. Suggestions appear as each one finishes.").font(.subheadline).foregroundStyle(.secondary) }
+                }
+                ForEach(Array(jobs.enumerated()), id: \.element.id) { n, j in
+                    Section {
+                        if !j.ready {
+                            HStack { ProgressView(); Text("Reading poses…").foregroundStyle(.secondary) }
+                        } else if j.failed {
+                            Text("Couldn't open this video.").foregroundStyle(.secondary)
+                        } else if j.photos.isEmpty {
+                            HStack {
+                                Text("No clear pose found.").foregroundStyle(.secondary)
+                                Spacer()
+                                if let u = j.url { Button("Pick frames") { scrub(u) } }
+                            }
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(j.photos) { p in
+                                        Button { if keep.contains(p.id) { keep.remove(p.id) } else { keep.insert(p.id) } } label: {
+                                            VStack(spacing: 4) {
+                                                if let img = UIImage(data: p.data) {
+                                                    Image(uiImage: img).resizable().scaledToFill().frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 10))
+                                                        .overlay(alignment: .topTrailing) {
+                                                            Image(systemName: keep.contains(p.id) ? "checkmark.circle.fill" : "circle").font(.title3)
+                                                                .foregroundStyle(keep.contains(p.id) ? Color.accent : .white).shadow(radius: 2).padding(4)
+                                                        }
+                                                }
+                                                Text(p.pose.flatMap { PhysiquePose.named($0)?.name } ?? p.tags.first ?? "Pose").font(.caption2.bold()).lineLimit(1).frame(width: 96)
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                            if let u = j.url { Button("Pick more frames from this video") { scrub(u) }.font(.subheadline) }
+                        }
+                    } header: { Text(header(n, j)) }
+                }
+            }
+            .navigationTitle("\(items.count) video\(items.count == 1 ? "" : "s")")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cleanUp(); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(chosen.isEmpty ? "Close" : "Save \(chosen.count)") { onSave(chosen); cleanUp(); dismiss() }.bold()
+                }
+            }
+            .sheet(item: $scrubbing) { job in VideoFramesSheet(muscles: muscles, initialURL: job.url) { onSave($0) } }
+            .task { await readAll() }
+        }
+    }
+
+    private func readAll() async {
+        guard jobs.isEmpty else { return }
+        jobs = items.map { Job(assetID: $0.itemIdentifier) }
+        // Two at a time: fast without overheating the phone.
+        var next = 0
+        await withTaskGroup(of: Void.self) { group in
+            while next < min(2, items.count) { let i = next; group.addTask { await read(i) }; next += 1 }
+            while await group.next() != nil {
+                if next < items.count { let i = next; group.addTask { await read(i) }; next += 1 }
+            }
+        }
+    }
+
+    @MainActor private func read(_ i: Int) async {
+        guard let m = try? await items[i].loadTransferable(type: Movie.self) else { jobs[i].ready = true; jobs[i].failed = true; return }
+        jobs[i].url = m.url
+        let a = await VideoFrames.analyze(m.url)
+        let date = PhotoCheck.assetDate(items[i].itemIdentifier) ?? a.date ?? .now
+        var out: [PendingPhoto] = []
+        for s in VideoFrames.suggest(a.frames, focus: focus, windows: []) {
+            if let img = await VideoFrames.image(m.url, at: s.time, size: 1920), let d = img.jpegData(compressionQuality: 0.75) {
+                let p = PendingPhoto(data: d, tags: s.tags, date: date, score: s.score, pose: s.pose,
+                                     assetID: items[i].itemIdentifier.map { "\($0)#\(Int(s.time * 10))" })
+                out.append(p)
+                if s.relevant { keep.insert(p.id) }
+            }
+        }
+        jobs[i].photos = out
+        jobs[i].ready = true
+    }
+
+    private func header(_ n: Int, _ j: Job) -> String {
+        guard let d = j.photos.first?.date else { return "Video \(n + 1)" }
+        return "Video \(n + 1) · " + d.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    private func cleanUp() { for j in jobs { if let u = j.url { try? FileManager.default.removeItem(at: u) } } }
+
+    /// The frame picker deletes its file when it closes, so give it a copy.
+    private func scrub(_ u: URL) {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + u.pathExtension)
+        do { try FileManager.default.copyItem(at: u, to: copy); scrubbing = VideoJob(item: nil, url: copy, windows: [], progress: nil) }
+        catch { print("VideoBatchSheet: couldn't copy video: \(error)") }
     }
 }
 
