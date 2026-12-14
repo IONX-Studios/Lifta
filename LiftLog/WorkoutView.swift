@@ -162,7 +162,7 @@ struct WorkoutView: View {
         .fullScreenCover(isPresented: $partnerFocus) { if let p = partner { PartnerFocusView(workout: workout, partner: p) } }
         .fullScreenCover(item: $counting) { e in
             if let p = partner, let s = e.partnerCurrent {
-                RepCamView(who: p.name, exercise: e.exerciseName, weight: s.weight, bodyweight: isBW(e), range: goal.reps(compound: e.isCompound)) { n in
+                RepCamView(who: p.name, exercise: e.exerciseName, weight: s.weight, bodyweight: isBW(e), range: goal.reps(compound: e.isCompound), pattern: lib[e.exerciseName]?.pattern ?? "") { n in
                     s.reps = n
                     Duo.toggle(s, in: e, workout: workout, ctx)
                 }
@@ -170,7 +170,7 @@ struct WorkoutView: View {
         }
         .fullScreenCover(item: $countingMe) { e in
             if let s = e.currentSet {
-                RepCamView(who: nil, exercise: e.exerciseName, weight: s.weight, bodyweight: isBW(e), range: goal.reps(compound: e.isCompound)) { n in
+                RepCamView(who: nil, exercise: e.exerciseName, weight: s.weight, bodyweight: isBW(e), range: goal.reps(compound: e.isCompound), pattern: lib[e.exerciseName]?.pattern ?? "") { n in
                     s.reps = n
                     log(s, e)
                 }
@@ -306,20 +306,21 @@ struct WorkoutView: View {
                     }
                     .swipeActions(edge: .leading) {
                         Button { focusAt = FocusStart(uid: e.uid) } label: { Label("Edit", systemImage: "pencil") }.tint(.blue)
-                        if let easy = Progressions.easier(than: e.exerciseName), let ex = Store.library(ctx)[easy] {
+                        if let ex = easier(e) {
                             Button { Store.swap(e, to: ex, always: false, gym: gyms.current(gymName), goal: goal, ctx) } label: {
                                 Label("Easier", systemImage: "arrow.down")
                             }
                             .tint(.green)
-                        } else {
-                            Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
                         }
+                        Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }.tint(.orange)
                     }
-            }
-            .onMove { from, to in
-                var t = todo
-                t.move(fromOffsets: from, toOffset: to)
-                for (i, e) in (done + t).enumerated() { e.order = i }
+                    // Hold and drag a row onto another to move it.
+                    .draggable(e.uid) { Text(e.exerciseName).padding(8).background(Color.surface, in: Capsule()) }
+                    .dropDestination(for: String.self) { ids, _ in
+                        guard let id = ids.first, id != e.uid else { return false }
+                        withAnimation { Store.moveEntry(workout, uid: id, to: e) }
+                        return true
+                    }
             }
         } header: {
             Text(todo.isEmpty ? "All done" : "Up next · hold and drag to reorder")
@@ -345,6 +346,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.exerciseName).font(now ? .headline : .body).foregroundStyle(.primary)
                 Text(sub).font(.caption).foregroundStyle(now ? Color.accent : Color.secondary)
+                if !e.isComplete, let ex = easier(e) { Text("↓ Easier: \(ex.name)").font(.caption2.weight(.semibold)).foregroundStyle(.green) }
             }
             Spacer()
             if tag != nil, !restsAfter, !e.isComplete { Text("no rest").font(.caption).foregroundStyle(.secondary) }
@@ -363,6 +365,9 @@ struct WorkoutView: View {
         Text(t).font(.caption2.bold()).foregroundStyle(.white).frame(width: 22, height: 22).background(c, in: Circle())
     }
 
+    /// The easier option for this exercise at this gym (bodyweight ladder, else more stable equipment).
+    private func easier(_ e: WorkoutExercise) -> Exercise? { Store.easier(e.exerciseName, gym: gyms.current(gymName), lib) }
+
     @ViewBuilder private func entryMenu(_ e: WorkoutExercise) -> some View {
         let list = workout.sortedEntries
         if let i = list.firstIndex(where: { $0 === e }), i + 1 < list.count {
@@ -372,6 +377,9 @@ struct WorkoutView: View {
             }
         }
         Button { swapping = e } label: { Label("Swap exercise", systemImage: "arrow.left.arrow.right") }
+        if let ex = easier(e) {
+            Button { Store.swap(e, to: ex, always: false, gym: gyms.current(gymName), goal: goal, ctx) } label: { Label("Use easier: \(ex.name)", systemImage: "arrow.down") }
+        }
         Button { detail = e } label: { Label("Form, setup & history", systemImage: "info.circle") }
         Button { Store.addSet(after: nil, in: e, ctx) } label: { Label("Add set", systemImage: "plus") }
         if e.sets.allSatisfy({ !$0.done }), e.isCompound { Button { Store.addWarmups(e, ctx) } label: { Label("Add warm-up sets", systemImage: "flame") } }
@@ -662,6 +670,13 @@ struct SetRow: View {
         }
         .opacity(set.skipped ? 0.35 : 1)
         .listRowInsets(EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10))
+        .contextMenu {   // hold a set for quick changes
+            Button { set.weight += 5 } label: { Label("+5 lbs", systemImage: "plus") }
+            Button { set.weight = max(0, set.weight - 5) } label: { Label("−5 lbs", systemImage: "minus") }
+            Button { set.reps += 1 } label: { Label("+1 rep", systemImage: "plus.circle") }
+            Button { set.reps = max(0, set.reps - 1) } label: { Label("−1 rep", systemImage: "minus.circle") }
+            Button(action: onAddBelow) { Label("Add set below", systemImage: "plus.square.on.square") }
+        }
     }
 }
 
@@ -680,6 +695,8 @@ struct FocusView: View {
     @State private var toast: String?
     @State private var countingMe: WorkoutExercise?
     @AppStorage(Prefs.experience) private var experience = ""
+    @Query private var gyms: [Gym]
+    @AppStorage(Prefs.gym) private var gymName = ""
 
     private var goal: Goal { Goal(rawValue: goalRaw) ?? .hypertrophy }
     /// Exercises with sets left, plus the one on screen so its "done" card can show.
@@ -721,7 +738,7 @@ struct FocusView: View {
             .fullScreenCover(item: $countingMe) { e in
                 if let s = e.currentSet {
                     RepCamView(who: nil, exercise: e.exerciseName, weight: s.weight, bodyweight: Bodyweight.check(e.exerciseName, equipment: e.equipment),
-                               range: goal.reps(compound: e.isCompound)) { n in s.reps = n; log(s, e) }
+                               range: goal.reps(compound: e.isCompound), pattern: Store.library(ctx)[e.exerciseName]?.pattern ?? "") { n in s.reps = n; log(s, e) }
                 }
             }
             .onAppear { currentUID = startUID ?? workout.currentEntry?.uid }
@@ -817,6 +834,12 @@ struct FocusView: View {
                 Button { swapping = e } label: { Label("Swap", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity) }
             }
             .buttonStyle(.bordered).controlSize(.large)
+            if e.currentSet != nil, let ex = Store.easier(e.exerciseName, gym: gyms.current(gymName), Store.library(ctx)) {
+                Button { Store.swap(e, to: ex, always: false, gym: gyms.current(gymName), goal: goal, ctx) } label: {
+                    Label("Too hard? Switch to \(ex.name)", systemImage: "arrow.down").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).tint(.green)
+            }
             if e.currentSet != nil, i < q.count - 1 {
                 Text("Then: \(q[i + 1].exerciseName)").font(.footnote).foregroundStyle(.secondary)
             }
@@ -931,6 +954,7 @@ struct SetPanel<S: LoggableSet>: View {
     private func stepper<F: View>(label: String, minus: @escaping () -> Void, plus: @escaping () -> Void, @ViewBuilder field: () -> F) -> some View {
         HStack {
             Button(action: minus) { Image(systemName: "minus").frame(width: 48, height: 48) }.buttonStyle(.bordered).clipShape(Circle())
+                .buttonRepeatBehavior(.enabled)   // hold to keep going
             VStack(spacing: 0) {
                 field()
                     .focused($typing)
@@ -942,6 +966,7 @@ struct SetPanel<S: LoggableSet>: View {
             }
             .frame(maxWidth: .infinity)
             Button(action: plus) { Image(systemName: "plus").frame(width: 48, height: 48) }.buttonStyle(.bordered).clipShape(Circle())
+                .buttonRepeatBehavior(.enabled)
         }
         .card()
     }

@@ -824,6 +824,9 @@ struct RepCounter {
         }
     }
 
+    /// Swing of the joint being counted (degrees).
+    var range: Double { tracks.values.map { $0.hi - $0.lo }.max() ?? 0 }
+
     /// Reps on the joint with the biggest range of motion.
     var reps: Int { tracks.values.max { ($0.hi - $0.lo) < ($1.hi - $1.lo) }?.reps ?? 0 }
     /// The joint being counted, for the on-screen hint.
@@ -1037,5 +1040,116 @@ enum QuickAdd {
         recent.forEach(add)
         library.filter { muscles.contains($0.muscle) }.map(\.name).forEach(add)
         return out
+    }
+}
+
+/// Which saved workout to suggest: the one whose muscles have rested longest, so after a pull day you're pointed
+/// at legs, not push you did the day before. Ties go to the normal rotation order.
+enum NextWorkout {
+    /// plans: each plan's name and the muscles its exercises train. last: when each muscle last did hard work.
+    static func pick(_ plans: [(name: String, muscles: Set<String>)], last: [String: Date], rotationAfter: String?, now: Date = .now) -> String? {
+        guard !plans.isEmpty else { return nil }
+        // A plan is as ready as its least-rested muscle (capped at a week; never trained counts as a week).
+        func ready(_ m: Set<String>) -> Double {
+            let main = m.filter { majorMuscles.contains($0) || ["Glutes", "Calves"].contains($0) }
+            let use = main.isEmpty ? m : main
+            return use.map { min(7 * 86_400, last[$0].map { now.timeIntervalSince($0) } ?? 7 * 86_400) }.min() ?? 0
+        }
+        let order: [Int] = {
+            guard let r = rotationAfter, let i = plans.firstIndex(where: { $0.name == r }) else { return Array(plans.indices) }
+            return (1...plans.count).map { (i + $0) % plans.count }
+        }()
+        // Round to 6 h so "rested about the same" falls back to rotation order.
+        return order.max { a, b in
+            let ra = (ready(plans[a].muscles) / 21_600).rounded(), rb = (ready(plans[b].muscles) / 21_600).rounded()
+            return ra != rb ? ra < rb : (order.firstIndex(of: a)! > order.firstIndex(of: b)!)
+        }.map { plans[$0].name }
+    }
+}
+
+/// An easier option for any exercise: the next step down a bodyweight ladder, else the same movement on more stable
+/// equipment (barbell → dumbbells → machine or cable).
+enum Easier {
+    static func rank(_ equipment: String) -> Int {
+        switch equipment {
+        case "Barbell", "EZ bar", "Squat rack": return 3
+        case "Dumbbells", "Kettlebells", "Pull-up bar", "": return 2
+        default: return 1   // machines, cables, Smith, bands
+        }
+    }
+
+    typealias Option = (name: String, muscle: String, pattern: String, equipment: String)
+
+    static func pick(_ ex: Option, from all: [Option], has: (String) -> Bool) -> String? {
+        if let e = Progressions.easier(than: ex.name), all.contains(where: { $0.name == e }), has(all.first { $0.name == e }?.equipment ?? "") { return e }
+        let r = rank(ex.equipment)
+        let same = all.filter { $0.name != ex.name && $0.muscle == ex.muscle && has($0.equipment) && rank($0.equipment) < r }
+        return (same.filter { $0.pattern == ex.pattern } + same).first?.name
+    }
+}
+
+extension Equipment {
+    /// Planet Fitness-style gyms: machines, Smith, cables and dumbbells, but no free barbells or racks.
+    static let noBarbells = all.filter { !["Barbell", "Squat rack", "EZ bar"].contains($0) }
+
+    /// A starting equipment list guessed from the gym's name, or nil when the name says nothing.
+    static func preset(forGym name: String) -> [String]? {
+        let n = name.lowercased()
+        if n.contains("planet fitness") || n.hasPrefix("pf ") || n == "pf" || n.contains(" pf ") { return noBarbells }
+        return nil
+    }
+}
+
+/// Form feedback while the camera counts reps: what to fix on the rep just done, from joint angles over that rep.
+enum FormCoach {
+    /// Extremes over one rep (angles in degrees, positions in Vision 0–1 units, y up).
+    struct Rep {
+        var minKnee = 180.0, minHip = 180.0, minElbow = 180.0, maxElbow = 0.0
+        var minBodyLine = 180.0          // shoulder–hip–ankle
+        var minKneeGap = 9.0             // knee distance ÷ ankle distance (front view); < 0.8 = knees caving
+        var maxElbowDrift = 0.0          // elbow ahead of shoulder ÷ upper-arm length
+        var maxWristAboveShoulder = -9.0 // ÷ torso length
+        var maxChinOverHands = -9.0      // nose above wrists ÷ torso length (pull-ups)
+        var range = 0.0                  // swing of the counted joint
+    }
+
+    /// The first thing to fix, or nil for a good rep. `pattern` is the exercise's movement pattern.
+    static func cue(pattern: String, rep r: Rep) -> String? {
+        if r.range > 0 && r.range < 50 { return "Use your full range of motion" }
+        switch pattern {
+        case "squat", "lunge":
+            if r.minKnee > 100 { return "Go deeper: hips down to knee height" }
+            if r.minKneeGap < 0.8 { return "Push your knees out over your toes" }
+        case "hinge":
+            if r.minHip > 140 { return "Push your hips further back" }
+            if r.minKnee < 110 { return "Less knee bend: hinge at the hips" }
+        case "thrust":
+            if r.minHip < 150 && r.range < 60 { return "Drive your hips all the way up" }
+        case "pushup":
+            if r.minBodyLine < 160 { return "Keep your hips in line with your shoulders" }
+            if r.minElbow > 110 { return "Lower your chest closer to the floor" }
+            if r.maxElbow < 155 { return "Lock your arms out at the top" }
+        case "bench", "dip":
+            if r.minElbow > 100 { return pattern == "dip" ? "Dip lower: upper arms to parallel" : "Bring the weight lower, to your chest" }
+            if r.maxElbow < 155 { return "Lock out at the top" }
+        case "press":
+            if r.maxElbow < 155 { return "Press all the way up and lock out" }
+            if r.minElbow > 100 { return "Lower to about chin height" }
+        case "pull":
+            if r.maxChinOverHands < 0 { return "Pull until your chin clears the bar" }
+            if r.maxElbow < 150 { return "Straighten your arms at the bottom" }
+        case "row", "seatrow":
+            if r.minElbow > 100 { return "Pull further: elbows past your body" }
+        case "curl":
+            if r.maxElbowDrift > 0.5 { return "Pin your elbows to your sides" }
+            if r.maxElbow < 140 { return "Lower all the way down" }
+        case "raise":
+            if r.maxWristAboveShoulder > 0.15 { return "Stop at shoulder height" }
+            if r.maxWristAboveShoulder < -0.25 { return "Raise to shoulder height" }
+        case "push", "overhead", "skull":
+            if r.maxElbow < 150 { return "Straighten your arms fully" }
+        default: break
+        }
+        return nil
     }
 }

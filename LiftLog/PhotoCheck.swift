@@ -200,7 +200,7 @@ enum PhotoCheck {
                 if fromLibrary, l.flag == nil, !showsPhysique(skin) { l.flag = "notGym" }
             }
             l.checked = version
-            if i % 10 == 9 { try? ctx.save(); await Task.yield() }
+            if i % 5 == 4 { try? ctx.save(); try? await Task.sleep(nanoseconds: 120_000_000) }   // stay out of the way of scrolling
         }
         flagStrangers(all)
         try? ctx.save()
@@ -209,14 +209,39 @@ enum PhotoCheck {
     /// Your faces come from photos you kept (reviewed, not flagged). New finds whose face is clearly someone else's are set aside.
     @MainActor static func flagStrangers(_ all: [BodyLog]) {
         let live = all.filter { !$0.isDeleted }
-        let refs = live.filter { !$0.needsReview && $0.flag == nil }.compactMap(\.facePrint).suffix(24).compactMap(decode)
-        guard refs.count >= 3 else { return }
-        let sp = spread(refs)
+        let faces = Faces(live)
         for l in live where l.needsReview && l.flag == nil {
             guard let f = l.facePrint.flatMap(decode) else { continue }
-            let nearest = refs.compactMap { distance(f, $0) }.min() ?? 0
-            if isSomeoneElse(nearest: nearest, refSpread: sp, refCount: refs.count) { l.flag = "notYou" }
+            if faces.isStranger(f) { l.flag = "notYou" }
         }
+    }
+
+    /// Your face (photos you kept, and ones taken in Lifta) and faces you marked "Not me".
+    /// A new face closer to a "not me" face than to yours is someone else; so is one far from all of yours.
+    struct Faces {
+        let mine: [VNFeaturePrintObservation]
+        let others: [VNFeaturePrintObservation]
+        let spread: Double
+
+        @MainActor init(_ logs: [BodyLog]) {
+            let live = logs.filter { !$0.isDeleted }
+            mine = live.filter { !$0.needsReview && $0.flag == nil }.compactMap(\.facePrint).suffix(30).compactMap(PhotoCheck.decode)
+            others = live.filter { $0.flag == "notYou" }.compactMap(\.facePrint).suffix(30).compactMap(PhotoCheck.decode)
+            spread = PhotoCheck.spread(mine)
+        }
+
+        func isStranger(_ f: VNFeaturePrintObservation) -> Bool {
+            let dMine = mine.compactMap { PhotoCheck.distance(f, $0) }.min()
+            let dOther = others.compactMap { PhotoCheck.distance(f, $0) }.min()
+            return PhotoCheck.isStranger(toMine: dMine, toOthers: dOther, spread: spread, mineCount: mine.count)
+        }
+    }
+
+    /// Nearest "not me" face beats nearest "me" face → stranger. Otherwise far from every one of yours → stranger.
+    static func isStranger(toMine: Double?, toOthers: Double?, spread: Double, mineCount: Int) -> Bool {
+        if let m = toMine, let o = toOthers, o < m * 0.9 { return true }
+        guard let m = toMine else { return false }
+        return isSomeoneElse(nearest: m, refSpread: spread, refCount: mineCount)
     }
 }
 

@@ -92,10 +92,18 @@ struct Point: Identifiable {
     }
 
     /// Next plan in rotation after the last finished one.
+    /// The saved workout whose muscles have rested longest (pull yesterday → legs today), rotation order on ties.
     static func nextPlan(plans: [Plan], finished: [Workout]) -> Plan? {
-        guard let last = finished.max(by: { $0.start < $1.start })?.planName,
-              let i = plans.firstIndex(where: { $0.name == last }) else { return plans.first }
-        return plans[(i + 1) % plans.count]
+        guard !plans.isEmpty else { return nil }
+        let lib = library(AppState.container.mainContext)
+        var last: [String: Date] = [:]
+        for w in finished where w.end != nil {
+            for e in w.entries where e.sets.contains(where: \.isHard) { last[e.muscle] = max(last[e.muscle] ?? .distantPast, w.start) }
+        }
+        let shapes = plans.map { p in (name: p.name, muscles: Set(p.items.compactMap { lib[$0.exerciseName]?.muscle })) }
+        let after = finished.max(by: { $0.start < $1.start })?.planName
+        let name = NextWorkout.pick(shapes, last: last, rotationAfter: after)
+        return plans.first { $0.name == name } ?? plans.first
     }
 
     @discardableResult
@@ -104,11 +112,19 @@ struct Point: Identifiable {
         ctx.insert(w)
         gym?.lastUsed = .now
         let lib = library(ctx)
+        if let gym, gym.equipment.count == Equipment.all.count, let preset = Equipment.preset(forGym: gym.name),
+           !UserDefaults.standard.bool(forKey: "preset-\(gym.name)") {
+            gym.equipment = preset   // e.g. Planet Fitness: no barbells
+            UserDefaults.standard.set(true, forKey: "preset-\(gym.name)")
+        }
         let items = (plan?.sortedItems ?? []).compactMap { i in resolve(i.exerciseName, lib).map { (ex: $0, item: i) } }
         let deload = isDeload
         for i in Order.spread(items.map { $0.ex.muscle }) {
             let (ex, item) = items[i]
-            add(ex, sets: deload ? Meso.deloadSets(item.sets) : item.sets, planWeight: item.weight, to: w, gym: gym, goal: goal, ctx)
+            // Not at this gym (barbell bench at a Planet Fitness): use the closest thing it has.
+            let use = gym.flatMap { g in g.has(ex.equipment) ? nil : substitute(for: ex, at: g, lib) } ?? ex
+            add(use, sets: deload ? Meso.deloadSets(item.sets) : item.sets, planWeight: use === ex ? item.weight : 0, to: w, gym: gym, goal: goal, ctx)
+            if use !== ex, let e = w.sortedEntries.last { e.swappedFrom = ex.name }
         }
         if deload {
             for e in w.entries {
@@ -120,11 +136,36 @@ struct Point: Identifiable {
         return w
     }
 
+    /// Same muscle and movement with equipment the gym has; liked ones first, then the same pattern, then compound-ness.
+    static func substitute(for ex: Exercise, at gym: Gym, _ lib: [String: Exercise]) -> Exercise? {
+        lib.values.filter { $0.name != ex.name && $0.muscle == ex.muscle && gym.has($0.equipment) }
+            .sorted { a, b in
+                let ka = (a.pattern == ex.pattern ? 0 : 1, a.isCompound == ex.isCompound ? 0 : 1, a.liked ? 0 : 1, a.name)
+                let kb = (b.pattern == ex.pattern ? 0 : 1, b.isCompound == ex.isCompound ? 0 : 1, b.liked ? 0 : 1, b.name)
+                return ka < kb
+            }
+            .first
+    }
+
+    /// The easier option shown on every exercise.
+    static func easier(_ name: String, gym: Gym?, _ lib: [String: Exercise]) -> Exercise? {
+        guard let ex = lib[name] else { return nil }
+        let all = lib.values.map { (name: $0.name, muscle: $0.muscle, pattern: $0.pattern, equipment: $0.equipment) }
+        return Easier.pick((ex.name, ex.muscle, ex.pattern, ex.equipment), from: all, has: { gym?.has($0) ?? true }).flatMap { lib[$0] }
+    }
+
     static var isDeload: Bool {
         let d = UserDefaults.standard
         let len = d.integer(forKey: Prefs.mesoLength)
         guard len > 1, d.double(forKey: Prefs.mesoStart) > 0 else { return false }
         return Meso.isDeload(start: Date(timeIntervalSince1970: d.double(forKey: Prefs.mesoStart)), length: len)
+    }
+
+    /// Hold-and-drag: puts the exercise with `uid` where `target` is.
+    static func moveEntry(_ w: Workout, uid: String, to target: WorkoutExercise) {
+        var list = w.sortedEntries
+        list.move(where: { $0.uid == uid }, to: { $0 === target })
+        for (i, e) in list.enumerated() { e.order = i }
     }
 
     /// Drag-to-reorder from the workout overview.

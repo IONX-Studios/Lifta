@@ -527,7 +527,7 @@ struct PartnerFocusView: View {
             .onAppear { currentUID = workout.partnerEntry?.uid }
             .fullScreenCover(isPresented: $counting) {
                 if let e = current, let s = e.partnerCurrent {
-                    RepCamView(who: partner.name, exercise: e.exerciseName, weight: s.weight, bodyweight: Bodyweight.check(e.exerciseName, equipment: e.equipment), range: goal.reps(compound: e.isCompound)) { n in
+                    RepCamView(who: partner.name, exercise: e.exerciseName, weight: s.weight, bodyweight: Bodyweight.check(e.exerciseName, equipment: e.equipment), range: goal.reps(compound: e.isCompound), pattern: Store.library(ctx)[e.exerciseName]?.pattern ?? "") { n in
                         s.reps = n
                         log(s, e)
                     }

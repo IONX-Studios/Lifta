@@ -9,6 +9,14 @@ final class RepCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     @Published var joint: String?
     @Published var points: [CGPoint] = []   // tracked joints, Vision coordinates (0–1, y up)
     @Published var denied = false
+    /// What to fix on the last rep (nil = good rep), for the exercise's movement pattern.
+    @Published var cue: String?
+    @Published var cueRep = 0
+    var pattern = ""
+    private var rep = FormCoach.Rep()
+    private var lastReps = 0
+    private var patternOnQueue = ""
+    private let speaker = AVSpeechSynthesizer()
     @Published private(set) var front = false
     private var frontOnQueue = false
     private var counter = RepCounter()
@@ -28,7 +36,16 @@ final class RepCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
         let f = front
         queue.async { self.frontOnQueue = f; self.configure() }
     }
-    func reset() { queue.async { self.counter = RepCounter(); DispatchQueue.main.async { self.reps = 0 } } }
+    func reset() { queue.async { self.counter = RepCounter(); self.lastReps = 0; self.rep = FormCoach.Rep(); DispatchQueue.main.async { self.reps = 0; self.cue = nil; self.cueRep = 0 } } }
+
+    func setPattern(_ p: String) { pattern = p; queue.async { self.patternOnQueue = p } }
+
+    private func say(_ s: String) {
+        let u = AVSpeechUtterance(string: s)
+        u.rate = 0.54
+        speaker.stopSpeaking(at: .immediate)
+        speaker.speak(u)
+    }
 
     private func configure() {
         session.beginConfiguration()
@@ -66,16 +83,62 @@ final class RepCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
         func both(_ l: Double?, _ r: Double?) -> Double? {
             switch (l, r) { case let (l?, r?): return (l + r) / 2; case let (l?, nil): return l; case let (nil, r?): return r; default: return nil }
         }
-        var angles: [String: Double] = [:]
+        var angles: [String: Double?] = [:]
         angles["Elbows"] = both(angle(p(.leftShoulder), p(.leftElbow), p(.leftWrist)), angle(p(.rightShoulder), p(.rightElbow), p(.rightWrist)))
         angles["Knees"] = both(angle(p(.leftHip), p(.leftKnee), p(.leftAnkle)), angle(p(.rightHip), p(.rightKnee), p(.rightAnkle)))
         angles["Hips"] = both(angle(p(.leftShoulder), p(.leftHip), p(.leftKnee)), angle(p(.rightShoulder), p(.rightHip), p(.rightKnee)))
         counter.add(angles.compactMapValues { $0 })
+        track(p, angles)
         let shown: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftElbow, .rightElbow, .leftWrist, .rightWrist,
                                                              .leftHip, .rightHip, .leftKnee, .rightKnee, .leftAnkle, .rightAnkle]
         let dots = shown.compactMap(p)
         let r = counter.reps, j = counter.joint
-        DispatchQueue.main.async { self.reps = r; self.joint = j; self.points = dots }
+        // A rep just finished: judge it, then start fresh for the next one.
+        var finished: (String?, Int)?
+        if r > lastReps {
+            rep.range = counter.range
+            finished = (FormCoach.cue(pattern: patternOnQueue, rep: rep), r)
+            lastReps = r
+            rep = FormCoach.Rep()
+        }
+        DispatchQueue.main.async {
+            self.reps = r; self.joint = j; self.points = dots
+            if let f = finished {
+                self.cue = f.0; self.cueRep = f.1
+                if let c = f.0 { self.say(c) }
+            }
+        }
+    }
+
+    /// Updates this rep's extremes from one frame's joints.
+    private func track(_ p: (VNHumanBodyPoseObservation.JointName) -> CGPoint?, _ angles: [String: Double?]) {
+        func ang(_ a: CGPoint?, _ b: CGPoint?, _ c: CGPoint?) -> Double? {
+            guard let a, let b, let c else { return nil }
+            let d = atan2((a.x - b.x) * (c.y - b.y) - (a.y - b.y) * (c.x - b.x), (a.x - b.x) * (c.x - b.x) + (a.y - b.y) * (c.y - b.y))
+            return abs(Double(d)) * 180 / .pi
+        }
+        if let k = angles["Knees"] ?? nil { rep.minKnee = min(rep.minKnee, k) }
+        if let h = angles["Hips"] ?? nil { rep.minHip = min(rep.minHip, h) }
+        if let e = angles["Elbows"] ?? nil { rep.minElbow = min(rep.minElbow, e); rep.maxElbow = max(rep.maxElbow, e) }
+        let line = [ang(p(.leftShoulder), p(.leftHip), p(.leftAnkle)), ang(p(.rightShoulder), p(.rightHip), p(.rightAnkle))].compactMap { $0 }
+        if let l = line.max() { rep.minBodyLine = min(rep.minBodyLine, l) }
+        if let lk = p(.leftKnee), let rk = p(.rightKnee), let la = p(.leftAnkle), let ra = p(.rightAnkle), abs(la.x - ra.x) > 0.02 {
+            rep.minKneeGap = min(rep.minKneeGap, Double(abs(lk.x - rk.x) / abs(la.x - ra.x)))
+        }
+        let shoulderY = [p(.leftShoulder)?.y, p(.rightShoulder)?.y].compactMap { $0 }.max()
+        let hipY = [p(.leftHip)?.y, p(.rightHip)?.y].compactMap { $0 }.min()
+        let torso = Double(max((shoulderY ?? 0.6) - (hipY ?? 0.3), 0.05))
+        for (s, e, w) in [(p(.leftShoulder), p(.leftElbow), p(.leftWrist)), (p(.rightShoulder), p(.rightElbow), p(.rightWrist))] {
+            if let s, let e {
+                let arm = max(hypot(e.x - s.x, e.y - s.y), 0.01)
+                rep.maxElbowDrift = max(rep.maxElbowDrift, Double(abs(e.x - s.x) / arm))
+            }
+            if let s, let w { rep.maxWristAboveShoulder = max(rep.maxWristAboveShoulder, Double(w.y - s.y) / torso) }
+        }
+        if let nose = p(.nose) {
+            let wy = [p(.leftWrist)?.y, p(.rightWrist)?.y].compactMap { $0 }
+            if !wy.isEmpty { rep.maxChinOverHands = max(rep.maxChinOverHands, Double(nose.y - wy.reduce(0, +) / CGFloat(wy.count)) / torso) }
+        }
     }
 }
 
@@ -86,6 +149,8 @@ struct RepCamView: View {
     let weight: Double
     var bodyweight = false
     let range: ClosedRange<Int>
+    /// Movement pattern of the exercise, for form cues.
+    var pattern = ""
     var onLog: (Int) -> Void
     @StateObject private var cam = RepCamera()
     @State private var offset = 0
@@ -130,6 +195,13 @@ struct RepCamView: View {
                 VStack(spacing: 0) {
                     Text("\(count)").font(.system(size: 120, weight: .heavy).monospacedDigit()).shadow(radius: 12)
                     Text("reps · target \(range.lowerBound)–\(range.upperBound)").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    if cam.cueRep > 0 {
+                        Label(cam.cue ?? "Good rep", systemImage: cam.cue == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .font(.headline).foregroundStyle(cam.cue == nil ? Color.green : Color.yellow)
+                            .padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.6), in: Capsule())
+                            .padding(.top, 10)
+                            .animation(.snappy, value: cam.cueRep)
+                    }
                 }
                 .padding(.top, 30)
                 Spacer()
@@ -157,7 +229,7 @@ struct RepCamView: View {
             }
             .padding(.horizontal, 16)
         }
-        .onAppear { if who == nil { cam.flip() }; cam.start() }  // your own reps: front camera, facing you
+        .onAppear { cam.setPattern(pattern); if who == nil { cam.flip() }; cam.start() }  // your own reps: front camera, facing you
         .onDisappear { cam.stop() }
     }
 

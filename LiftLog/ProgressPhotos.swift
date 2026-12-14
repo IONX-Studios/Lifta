@@ -96,7 +96,7 @@ struct PhotosView: View {
             }
         }
         .sheet(isPresented: $adding) { AddPhotosSheet() }
-        .fullScreenCover(isPresented: $reviewing) { ReviewSheet() }
+        .sheet(isPresented: $reviewing) { ReviewSheet() }
         .confirmationDialog("Delete \(selected.count) photos?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete \(selected.count) photos", role: .destructive) {
                 for l in logs where selected.contains(l.persistentModelID) { ctx.delete(l) }
@@ -145,9 +145,9 @@ struct PhotosView: View {
                             } label: {
                                 Thumb(log: g[0], compact: cols >= 5, corner: cols >= 10 ? 1 : cols >= 5 ? 4 : 10)
                                     .overlay {
-                                        if selecting && g.contains(where: { selected.contains($0.persistentModelID) }) {
-                                            RoundedRectangle(cornerRadius: 6).fill(Color.accent.opacity(0.3))
-                                                .overlay(alignment: .bottomTrailing) { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Color.accent).padding(4) }
+                                        if selecting {
+                                            let on = g.contains(where: { selected.contains($0.persistentModelID) })
+                                            Color.white.opacity(on ? 0.25 : 0).overlay(alignment: .bottomTrailing) { SelectBadge(on: on) }
                                         }
                                     }
                                     .overlay(alignment: .topLeading) {
@@ -201,29 +201,25 @@ struct PhotoFolderSheet: View {
     @State private var confirm = false
 
     /// Live: photos deleted here (or in the pager) drop out right away.
-    private var photos: [BodyLog] { folder.photos.filter { !$0.isDeleted && $0.modelContext != nil } }
+    private var photos: [BodyLog] { folder.photos.filter { !$0.isDeleted && $0.modelContext != nil && $0.flag == nil } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                     ForEach(Array(photos.enumerated()), id: \.element.persistentModelID) { i, l in
                         Button {
                             if selecting { if selected.contains(l.persistentModelID) { selected.remove(l.persistentModelID) } else { selected.insert(l.persistentModelID) } }
                             else { paging = PagerStart(index: i) }
                         } label: {
-                            Thumb(log: l).overlay(alignment: .topTrailing) {
-                                if selecting {
-                                    Image(systemName: selected.contains(l.persistentModelID) ? "checkmark.circle.fill" : "circle").font(.title3)
-                                        .foregroundStyle(.white, Color.accent).shadow(radius: 2).padding(5)
-                                }
+                            Thumb(log: l, corner: 2).overlay(alignment: .bottomTrailing) {
+                                if selecting { SelectBadge(on: selected.contains(l.persistentModelID)) }
                             }
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding()
-                if photos.isEmpty { Text("All deleted.").foregroundStyle(.secondary).padding() }
+                if photos.isEmpty { Text("Nothing left here.").foregroundStyle(.secondary).padding() }
             }
             .navigationTitle(photos.first.map { l in l.pose.flatMap { PhysiquePose.named($0)?.name } ?? l.allTags.first ?? "Photos" } ?? "Photos")
             .navigationBarTitleDisplayMode(.inline)
@@ -248,8 +244,22 @@ struct PhotoFolderSheet: View {
                     if photos.isEmpty { dismiss() }
                 }
             } message: { Text("They're removed from Lifta for good.") }
-            .fullScreenCover(item: $paging) { p in PhotoPager(photos: photos, start: p.index) }
+            .sheet(item: $paging) { p in PhotoPager(photos: photos, start: p.index) }
         }
+    }
+}
+
+/// Photos-app selection mark: empty ring, or a filled blue check.
+struct SelectBadge: View {
+    let on: Bool
+    var body: some View {
+        ZStack {
+            Circle().fill(on ? Color.blue : Color.black.opacity(0.25)).frame(width: 22, height: 22)
+            Circle().stroke(.white, lineWidth: 1.5).frame(width: 22, height: 22)
+            if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) }
+        }
+        .padding(5)
+        .accessibilityLabel(on ? "Selected" : "Not selected")
     }
 }
 
@@ -264,6 +274,7 @@ struct PhotoPager: View {
     @State private var index = 0
     @State private var gone: Set<PersistentIdentifier> = []
     @State private var detail: BodyLog?
+    @State private var comparing: BodyLog?
 
     private var live: [BodyLog] { photos.filter { !gone.contains($0.persistentModelID) && !$0.isDeleted } }
 
@@ -290,8 +301,14 @@ struct PhotoPager: View {
             .navigationTitle(list.isEmpty ? "" : "\(min(index, list.count - 1) + 1) of \(list.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { try? ctx.save(); dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { try? ctx.save(); dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    if list.indices.contains(index) { Button { comparing = list[index] } label: { Label("Compare to latest", systemImage: "rectangle.split.2x1") } }
+                }
+            }
             .sheet(item: $detail) { PhotoDetailSheet(log: $0) }
+            .sheet(item: $comparing) { CompareToLatestSheet(log: $0) }
             .onAppear { index = min(start, max(0, photos.count - 1)) }
         }
     }
@@ -391,19 +408,14 @@ struct ReviewSheet: View {
                     Text(tab == .new ? "Lifta found these. Swipe through them or select several, then Keep or Delete."
                          : "Set aside because the face didn't match yours or they don't look like gym shots. Keep the ones that are you.")
                         .font(.caption).foregroundStyle(.secondary)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 4), spacing: 2) {
                         ForEach(Array(items.enumerated()), id: \.element.persistentModelID) { i, l in
                             Button {
                                 if selecting { if selected.contains(l.persistentModelID) { selected.remove(l.persistentModelID) } else { selected.insert(l.persistentModelID) } }
                                 else { paging = PagerStart(index: i) }
                             } label: {
-                                Thumb(log: l, label: l.pose.flatMap { PhysiquePose.named($0)?.name } ?? "", corner: 6)
-                                    .overlay(alignment: .topTrailing) {
-                                        if selecting {
-                                            Image(systemName: selected.contains(l.persistentModelID) ? "checkmark.circle.fill" : "circle").font(.title3)
-                                                .foregroundStyle(.white, Color.accent).shadow(radius: 2).padding(4)
-                                        }
-                                    }
+                                Thumb(log: l, label: l.pose.flatMap { PhysiquePose.named($0)?.name } ?? "", compact: true, corner: 2)
+                                    .overlay(alignment: .bottomTrailing) { if selecting { SelectBadge(on: selected.contains(l.persistentModelID)) } }
                             }
                             .buttonStyle(.plain)
                         }
@@ -432,7 +444,7 @@ struct ReviewSheet: View {
                     selected = []; selecting = false
                 }
             } message: { Text("Removed from Lifta for good. Originals in your Photos library stay.") }
-            .fullScreenCover(item: $paging) { p in PhotoPager(photos: items, start: p.index) }
+            .sheet(item: $paging) { p in PhotoPager(photos: items, start: p.index) }
         }
     }
 
@@ -763,6 +775,7 @@ struct PhotoDetailSheet: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
+    @State private var comparing = false
 
     var body: some View {
         NavigationStack {
@@ -803,6 +816,7 @@ struct PhotoDetailSheet: View {
                 Section {
                     TextField("e.g. 3 weeks off, start of cut, new lighting", text: $log.note, axis: .vertical)
                 } header: { Text("Note") } footer: { Text("Shows on the photo and in Compare, so you remember what was going on.") }
+                Section { Button { comparing = true } label: { Label("Compare to latest", systemImage: "rectangle.split.2x1") } }
                 if log.flag != nil {
                     Section {
                         Button("This is me, keep it") { log.flag = nil; log.needsReview = false }
@@ -819,6 +833,7 @@ struct PhotoDetailSheet: View {
             .navigationTitle(log.date.formatted(date: .abbreviated, time: .omitted))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { log.needsReview = false; try? ctx.save(); dismiss() } } }
+            .sheet(isPresented: $comparing) { CompareToLatestSheet(log: log) }
             .confirmationDialog("Delete this photo?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete photo", role: .destructive) { ctx.delete(log); try? ctx.save(); dismiss() }
             } message: { Text("It's removed from Lifta for good.") }
@@ -936,5 +951,76 @@ struct FindGymPhotosCard: View {
         let n = await AlbumSync.sync(ctx)
         busy = false
         note = "Checked \(AlbumSync.scanned) photos, found \(n). New ones are picked up each time you open Lifta."
+    }
+}
+
+/// One photo next to your latest shot of the same pose (or the same view), body-aligned, with what changed.
+struct CompareToLatestSheet: View {
+    let log: BodyLog
+    @Query(sort: \BodyLog.date) private var logs: [BodyLog]
+    @Query(sort: \Measurement.date) private var measures: [Measurement]
+    @Environment(\.dismiss) private var dismiss
+    @State private var images: [PersistentIdentifier: UIImage] = [:]
+    @State private var ratios: [PersistentIdentifier: Double] = [:]
+    @State private var overview: String?
+
+    /// Latest other photo of the same pose; else the same first tag. If this one is the latest, the oldest instead.
+    private var other: BodyLog? {
+        let pool = logs.filter { $0.hasPhoto && $0.flag == nil && $0.persistentModelID != log.persistentModelID && !Calendar.current.isDate($0.date, inSameDayAs: log.date) }
+        let same = log.pose.map { p in pool.filter { $0.pose == p } } ?? []
+        let c = same.isEmpty ? pool.filter { $0.allTags.first == log.allTags.first } : same
+        let newer = c.filter { $0.date > log.date }
+        return newer.max { ($0.date, $0.score) < ($1.date, $1.score) } ?? c.min { $0.date < $1.date }
+    }
+
+    var body: some View {
+        let b = other
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let b {
+                        let pair = [log, b].sorted { $0.date < $1.date }
+                        HStack(spacing: 8) {
+                            ForEach(pair) { l in
+                                VStack(spacing: 4) {
+                                    Color(.tertiarySystemFill).aspectRatio(3 / 4, contentMode: .fit)
+                                        .overlay { if let img = images[l.persistentModelID] { Image(uiImage: img).resizable().scaledToFill() } else { ProgressView() } }
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    Text(l.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                                    if !l.note.isEmpty { Text(l.note).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
+                                }
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("What changed", systemImage: "sparkles").font(.subheadline.bold())
+                            Text(overview ?? "Looking…").font(.subheadline)
+                        }
+                        .card()
+                        .task { await prepare(pair[0], pair[1]) }
+                    } else {
+                        Text("No other photo of this pose on another day yet.").foregroundStyle(.secondary).padding(.top, 40)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(log.pose.flatMap { PhysiquePose.named($0)?.name } ?? "Compare")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func prepare(_ a: BodyLog, _ b: BodyLog) async {
+        for l in [a, b] {
+            guard let d = l.photo else { continue }
+            let r = await Task.detached(priority: .userInitiated) { BodyAlign.crop(d) }.value
+            if let r { images[l.persistentModelID] = r.image; ratios[l.persistentModelID] = r.shoulderToHip }
+        }
+        let name = a.pose.flatMap { PhysiquePose.named($0)?.name } ?? a.allTags.first ?? "Photo"
+        var facts = CompareFacts.make(pose: name, a: a.date, b: b.date, logs: logs, measures: measures,
+                                      ratioA: ratios[a.persistentModelID], ratioB: ratios[b.persistentModelID])
+        for n in logs.filter({ !$0.note.isEmpty && $0.date >= a.date && $0.date <= b.date }).prefix(5) {
+            facts.append("Note from \(n.date.formatted(date: .abbreviated, time: .omitted)): \(n.note)")
+        }
+        overview = await CompareFacts.overview(facts)
     }
 }

@@ -98,7 +98,14 @@ struct RootView: View {
             if let p = PlanShare.parse(url) { shared = SharedPlan(payload: p) } else { print("RootView: ignored link \(url.absoluteString.prefix(80))") }
         }
         .onChange(of: phase, initial: true) { _, p in
-            if p == .active { HealthSync.syncAll(ctx); Task { await Thumbs.backfill(ctx); AlbumSync.autoLink(ctx); await AlbumSync.sync(ctx); await PhotoCheck.run(ctx) } } // thumbnails for old photos, then the linked album
+            if p == .active {
+                HealthSync.syncAll(ctx)
+                // Photo work waits until the app has settled, so opening it stays smooth.
+                Task(priority: .background) {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    await Thumbs.backfill(ctx); AlbumSync.autoLink(ctx); await AlbumSync.sync(ctx); await PhotoCheck.run(ctx)
+                }
+            }
         }
     }
 }

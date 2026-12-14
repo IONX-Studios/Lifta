@@ -273,7 +273,14 @@ struct SplitBuilder: View {
                         }
                     }
                     VStack(spacing: 8) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { i, item in row(i, item) }
+                        ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                            PlanExerciseCard(name: item.name, sets: Binding(get: { items.indices.contains(i) ? items[i].sets : 1 }, set: { if items.indices.contains(i) { items[i].sets = $0 } }),
+                                             dragID: "t\(i)", onSwap: { swapIndex = i }, onRemove: { items.remove(at: i) },
+                                             onDrop: { from in
+                                                 if let f = Int(from.dropFirst()), items.indices.contains(f) { let x = items.remove(at: f); items.insert(x, at: min(i, items.count)) }
+                                             },
+                                             onEasier: { e in items[i].name = e })
+                        }
                         Button { adding = true } label: {
                             Label("Add exercise", systemImage: "plus").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
                                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
@@ -527,6 +534,9 @@ struct PlanDetailView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(it.exerciseName).font(.subheadline.weight(.semibold))
                                     Text("\(it.sets) sets" + (it.weight > 0 ? " · \(fmtWeight(it.weight)) lbs" : "")).font(.caption).foregroundStyle(.secondary)
+                                    if let easy = Store.easier(it.exerciseName, gym: gyms.current(gymName), lib) {
+                                        Text("↓ Easier: \(easy.name)").font(.caption2.weight(.semibold)).foregroundStyle(.green)
+                                    }
                                 }
                                 Spacer()
                             }

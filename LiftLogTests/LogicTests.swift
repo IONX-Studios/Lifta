@@ -635,3 +635,46 @@ final class Round5Tests: XCTestCase {
         XCTAssertTrue(d.map { $0.percentile > 0 && $0.percentile < 1 } ?? false)
     }
 }
+
+final class Round6Tests: XCTestCase {
+    func testNextWorkoutPicksMostRested() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func ago(_ d: Double) -> Date { now.addingTimeInterval(-d * 86_400) }
+        let plans: [(name: String, muscles: Set<String>)] = [("Push", ["Chest", "Shoulders", "Triceps"]), ("Pull", ["Back", "Biceps"]), ("Legs", ["Quads", "Hamstrings"])]
+        // Legs Wed, push Thu, pull Sat → legs next, even though rotation after Pull says Push… (rotation is Legs here too)
+        let last = ["Quads": ago(4), "Hamstrings": ago(4), "Chest": ago(3), "Shoulders": ago(3), "Triceps": ago(3), "Back": ago(1), "Biceps": ago(1)]
+        XCTAssertEqual(NextWorkout.pick(plans, last: last, rotationAfter: "Pull", now: now), "Legs")
+        // Rotation would say Push after Legs, but push muscles were hit yesterday.
+        let last2 = ["Quads": ago(2), "Hamstrings": ago(2), "Chest": ago(1), "Shoulders": ago(1), "Triceps": ago(1), "Back": ago(3), "Biceps": ago(3)]
+        XCTAssertEqual(NextWorkout.pick(plans, last: last2, rotationAfter: "Legs", now: now), "Pull")
+    }
+
+    func testEasierOption() {
+        let all: [Easier.Option] = [("Barbell Bench Press", "Chest", "bench", "Barbell"), ("Dumbbell Bench Press", "Chest", "bench", "Dumbbells"),
+                                    ("Machine Chest Press", "Chest", "bench", "Chest press"), ("Cable Fly", "Chest", "fly", "Cables")]
+        XCTAssertEqual(Easier.pick(all[0], from: all, has: { _ in true }), "Dumbbell Bench Press")
+        XCTAssertEqual(Easier.pick(all[0], from: all, has: { $0 != "Dumbbells" }), "Machine Chest Press")
+        XCTAssertNil(Easier.pick(all[2], from: all, has: { _ in true }))
+    }
+
+    func testPlanetFitnessHasNoBarbell() {
+        XCTAssertFalse(Equipment.preset(forGym: "PF Danvers")?.contains("Barbell") ?? true)
+        XCTAssertNil(Equipment.preset(forGym: "Gold's Gym"))
+    }
+
+    func testFormCues() {
+        var squat = FormCoach.Rep(); squat.minKnee = 130; squat.range = 70
+        XCTAssertEqual(FormCoach.cue(pattern: "squat", rep: squat), "Go deeper: hips down to knee height")
+        var good = FormCoach.Rep(); good.minKnee = 85; good.minKneeGap = 1.0; good.range = 90
+        XCTAssertNil(FormCoach.cue(pattern: "squat", rep: good))
+        var curl = FormCoach.Rep(); curl.maxElbowDrift = 0.8; curl.maxElbow = 170; curl.range = 100
+        XCTAssertEqual(FormCoach.cue(pattern: "curl", rep: curl), "Pin your elbows to your sides")
+        var pull = FormCoach.Rep(); pull.maxChinOverHands = -0.3; pull.maxElbow = 170; pull.range = 90
+        XCTAssertEqual(FormCoach.cue(pattern: "pull", rep: pull), "Pull until your chin clears the bar")
+    }
+
+    func testStrangerUsesNotMeFaces() {
+        XCTAssertTrue(PhotoCheck.isStranger(toMine: 0.5, toOthers: 0.2, spread: 0.4, mineCount: 5))
+        XCTAssertFalse(PhotoCheck.isStranger(toMine: 0.3, toOthers: 0.6, spread: 0.4, mineCount: 5))
+    }
+}

@@ -93,8 +93,7 @@ import Vision
         let have = Set(Store.all(BodyLog.self, ctx).compactMap(\.assetID).map { String($0.split(separator: "#").first ?? "") })
         let workouts = Store.all(Workout.self, ctx).filter { $0.end != nil }
         // Your face, from photos you kept: library finds of someone else are skipped.
-        let refs = Store.all(BodyLog.self, ctx).filter { !$0.needsReview && $0.flag == nil }.compactMap(\.facePrint).suffix(24).compactMap(PhotoCheck.decode)
-        let refSpread = PhotoCheck.spread(refs)
+        let faces = PhotoCheck.Faces(Store.all(BodyLog.self, ctx))
         var added = 0
         // The whole library goes a batch at a time until it's done (or you leave the app).
         while true {
@@ -122,13 +121,19 @@ import Vision
                 guard let small = await smallImage(a), let cg = PhotoCheck.upright(small, maxSide: 768) else { continue }
                 guard let found = await Task.detached(priority: .utility, operation: { GymPhoto.check(cg) }).value else { continue }
                 let r = found.read
-                if let f = found.face.flatMap(PhotoCheck.decode), !refs.isEmpty,
-                   PhotoCheck.isSomeoneElse(nearest: refs.compactMap { PhotoCheck.distance(f, $0) }.min() ?? 0, refSpread: refSpread, refCount: refs.count) { continue }
-                guard let data = await imageData(a), let ui = UIImage(data: data),
-                      let jpeg = ui.preparingThumbnail(of: GymPhoto.fit(ui.size, 2048))?.jpegData(compressionQuality: 0.7) ?? ui.jpegData(compressionQuality: 0.7)
-                else { continue }
-                Store.savePhotos([PendingPhoto(data: jpeg, tags: r.tags, date: date, score: ui.cgImage.map { PoseEngine.stillScore($0, r) } ?? 0,
-                                               pose: r.label, assetID: a.localIdentifier)], workoutStart: nil, needsReview: true, ctx)
+                if let f = found.face.flatMap(PhotoCheck.decode), faces.isStranger(f) { continue }
+                guard let data = await imageData(a) else { continue }
+                // Resize, score and thumbnail off the main thread so the app stays smooth while it scans.
+                guard let ready = await Task.detached(priority: .utility, operation: { () -> PendingPhoto? in
+                    guard let ui = UIImage(data: data),
+                          let jpeg = ui.preparingThumbnail(of: GymPhoto.fit(ui.size, 2048))?.jpegData(compressionQuality: 0.7) ?? ui.jpegData(compressionQuality: 0.7)
+                    else { return nil }
+                    return PendingPhoto(data: jpeg, tags: r.tags, date: date, score: PhotoCheck.upright(ui).map { PoseEngine.stillScore($0, r) } ?? 0,
+                                        pose: r.label, thumb: Thumbs.make(jpeg))
+                }).value else { continue }
+                var p = ready
+                p.assetID = a.localIdentifier
+                Store.savePhotos([p], workoutStart: nil, needsReview: true, ctx)
                 added += 1
             } else if a.mediaType == .image, let data = await imageData(a), let ui = UIImage(data: data) {
                 let small = ui.size.width > 2048 || ui.size.height > 2048

@@ -16,6 +16,8 @@ struct PendingPhoto: Identifiable {
     var score: Double = 0
     var pose: String? = nil
     var assetID: String? = nil
+    /// Grid thumbnail, made off the main thread when possible.
+    var thumb: Data? = nil
 }
 
 extension Store {
@@ -32,7 +34,7 @@ extension Store {
             b.assetID = p.assetID
             b.needsReview = needsReview
             b.hasPhoto = true
-            b.thumb = Thumbs.make(p.data)
+            b.thumb = p.thumb ?? Thumbs.make(p.data)
             b.workoutStart = workoutStart ?? finished.first { Calendar.current.isDate($0.start, inSameDayAs: p.date) }?.start
             ctx.insert(b)
             return b
