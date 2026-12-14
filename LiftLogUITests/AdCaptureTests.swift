@@ -1,109 +1,120 @@
 import XCTest
 
-/// Ad capture (branch `ad/screenshots`): walks the real app on the simulator and saves full-resolution
-/// screenshots plus an accessibility dump per screen into $SHOT_DIR.
+/// Ad capture (branch `ad/screenshots`): drives the real app on the simulator through the flows the ad
+/// shows and keeps full-resolution screenshots (plus accessibility dumps) as test attachments.
 final class AdCaptureTests: XCTestCase {
     var app: XCUIApplication!
-    let dir: String = ProcessInfo.processInfo.environment["SHOT_DIR"] ?? "/tmp/lifta-shots"
-    var marks: [String] = []
-    let t0 = Date()
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     override func setUp() {
         continueAfterFailure = true
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         app = XCUIApplication()
         let theme = ProcessInfo.processInfo.environment["AD_THEME"] ?? "ember"
-        app.launchArguments = ["-adDemoSeed", "-adProMode", "-adTheme", theme, "-onboarded", "YES", "-theme", theme]
-        addUIInterruptionMonitor(withDescription: "alerts") { a in
-            for l in ["Allow", "Allow While Using App", "OK", "Don’t Allow", "Don't Allow", "Not Now"] where a.buttons[l].exists {
-                a.buttons[l].tap(); return true
-            }
-            return false
-        }
-    }
-
-    override func tearDown() {
-        try? marks.joined(separator: "\n").write(toFile: dir + "/_marks_\(name.replacingOccurrences(of: " ", with: "_")).txt", atomically: true, encoding: .utf8)
+        app.launchArguments = ["-adDemoSeed", "-adProMode", "-adTheme", theme, "-onboarded", "YES"]
     }
 
     // MARK: helpers
-    func mark(_ s: String) { marks.append(String(format: "%.2f\t%@", Date().timeIntervalSince(t0), s)) }
-
-    func shot(_ name: String, settle: Double = 1.2) {
-        Thread.sleep(forTimeInterval: settle)
-        let png = XCUIScreen.main.screenshot().pngRepresentation
-        try? png.write(to: URL(fileURLWithPath: dir + "/\(name).png"))
-        try? app.debugDescription.write(toFile: dir + "/\(name).txt", atomically: true, encoding: .utf8)
-        mark("shot \(name)")
+    func shot(_ name: String, settle: Double = 1.0, dump: Bool = true) {
+        if settle > 0 { Thread.sleep(forTimeInterval: settle) }
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        if dump {
+            let d = XCTAttachment(string: app.debugDescription)
+            d.name = name + "_tree"
+            d.lifetime = .keepAlways
+            add(d)
+        }
     }
 
-    func dismissSystemAlerts() {
-        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for _ in 0..<3 {
-            var hit = false
-            for l in ["Allow", "Allow While Using App", "OK", "Don’t Allow", "Not Now"] where sb.buttons[l].exists {
-                sb.buttons[l].tap(); hit = true; break
+    func burst(_ base: String, count: Int) {
+        for i in 0..<count { shot(String(format: "%@_%02d", base, i), settle: 0, dump: false) }
+    }
+
+    func clearAlerts(wait: Double = 6) {
+        let end = Date().addingTimeInterval(wait)
+        while Date() < end {
+            for l in ["Allow", "Allow While Using App", "OK"] where springboard.buttons[l].exists {
+                springboard.buttons[l].tap(); Thread.sleep(forTimeInterval: 0.8)
             }
-            if !hit { break }
-            Thread.sleep(forTimeInterval: 0.6)
+            Thread.sleep(forTimeInterval: 0.5)
         }
     }
 
     @discardableResult
-    func tap(_ q: XCUIElementQuery, _ label: String, timeout: Double = 3) -> Bool {
-        let e = q[label]
-        if e.waitForExistence(timeout: timeout), e.isHittable { e.tap(); mark("tap \(label)"); return true }
-        mark("MISSING \(label)")
-        return false
-    }
-
-    @discardableResult
-    func tapContaining(_ text: String, timeout: Double = 3) -> Bool {
-        let p = NSPredicate(format: "label CONTAINS[c] %@", text)
-        let e = app.descendants(matching: .any).matching(p).firstMatch
-        if e.waitForExistence(timeout: timeout), e.isHittable { e.tap(); mark("tap~ \(text)"); return true }
-        mark("MISSING~ \(text)")
-        return false
-    }
-
-    func tab(_ name: String) { tap(app.tabBars.buttons, name) }
-
-    func scrollShots(_ base: String, pages: Int) {
-        for i in 1...pages {
-            app.swipeUp(velocity: .slow)
-            shot("\(base)_s\(i)", settle: 1.0)
+    func tapLabel(_ text: String, exact: Bool = false, timeout: Double = 4) -> Bool {
+        let p = exact ? NSPredicate(format: "label == %@", text) : NSPredicate(format: "label CONTAINS[c] %@", text)
+        for q in [app.buttons, app.otherElements, app.staticTexts] {
+            let e = q.matching(p).firstMatch
+            if e.waitForExistence(timeout: timeout / 3), e.isHittable { e.tap(); return true }
         }
-        for _ in 0..<pages { app.swipeDown(velocity: .fast) }
+        return false
     }
 
-    // MARK: pass 1: explore every screen
-    func test1_Explore() {
+    func tab(_ name: String) { app.tabBars.buttons[name].tap(); Thread.sleep(forTimeInterval: 0.6) }
+
+    func scrollTo(_ text: String, max: Int = 8) {
+        let e = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+        var n = 0
+        while !(e.exists && e.isHittable && e.frame.minY > 120) && n < max { app.swipeUp(velocity: .slow); n += 1 }
+    }
+
+    // MARK: the ad flows
+    func test2_AdFlows() {
         app.launch()
-        Thread.sleep(forTimeInterval: 3)
-        dismissSystemAlerts()
-        app.tap()
-        shot("01_home", settle: 2)
-        scrollShots("01_home", pages: 3)
+        clearAlerts()
+        _ = app.tabBars.buttons["Home"].waitForExistence(timeout: 10)
 
-        tab("Workout"); shot("02_workout")
-        scrollShots("02_workout", pages: 3)
+        // Home
+        tab("Home"); shot("A01_home", settle: 1.5)
+        app.swipeUp(velocity: .slow); shot("A02_home_body")
+        app.swipeUp(velocity: .slow); shot("A03_home_foryou")
+        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast)
 
-        tab("Progress"); shot("03_progress", settle: 2)
-        scrollShots("03_progress", pages: 5)
+        // Workout tab
+        tab("Workout"); shot("B01_workout_hub")
 
-        tab("Crew"); shot("04_crew")
+        // Progress
+        tab("Progress"); shot("C01_progress", settle: 2.0)
+        app.swipeUp(velocity: .slow); shot("C02_progress_s1")
+        app.swipeUp(velocity: .slow); shot("C03_progress_s2")
+        app.swipeUp(velocity: .slow); shot("C04_progress_s3")
+        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast)
+        if tapLabel("Ranks", exact: true) { shot("C10_ranks", settle: 1.5); app.swipeUp(velocity: .slow); shot("C11_ranks_s1"); app.swipeDown(velocity: .fast) }
+        if tapLabel("Body", exact: true) { shot("C20_body", settle: 1.5) }
+        if tapLabel("History", exact: true) { shot("C30_history", settle: 1.5) }
+        tapLabel("Lifts", exact: true)
 
-        tab("Me"); shot("05_me")
-        if tapContaining("rank") { shot("06_ranks", settle: 1.5); scrollShots("06_ranks", pages: 3); app.navigationBars.buttons.firstMatch.tap() }
+        // Me -> Ranks
+        tab("Me"); shot("D01_me")
+        if tapLabel("Overall rank") || tapLabel("Champion") { shot("D02_ranks", settle: 1.5); app.navigationBars.buttons.firstMatch.tap() }
 
-        // a real workout: start today's plan from Home and log sets
-        tab("Home"); Thread.sleep(forTimeInterval: 1)
-        if !tap(app.buttons, "Start") { tapContaining("Start") }
-        dismissSystemAlerts()
-        shot("10_workout_active", settle: 2)
-        scrollShots("10_workout_active", pages: 2)
-        if tapContaining("Log set") { shot("11_after_log", settle: 0.6); shot("12_resting", settle: 2.5) }
-        if tapContaining("Log set") { shot("13_after_log2", settle: 0.6) }
-        tapContaining("Full screen"); shot("14_focus", settle: 1.5)
+        // Start today's workout from Home and log the first set in focus mode
+        tab("Home")
+        if !tapLabel("Start", exact: true) { tapLabel("Start") }
+        clearAlerts(wait: 2)
+        shot("E01_workout_overview", settle: 1.5)
+        tapLabel("Full screen")
+        shot("E02_focus", settle: 1.5)
+        burst("E03_focus_hold", count: 3)
+        // log the set: burst through the tap so the transition is captured frame by frame
+        let log = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Log set")).firstMatch
+        if log.waitForExistence(timeout: 3) {
+            log.tap()
+            burst("E04_after_log", count: 8)
+            shot("E05_resting_a", settle: 1.0)
+            shot("E06_resting_b", settle: 2.0)
+            shot("E07_resting_c", settle: 3.0)
+            if tapLabel("End rest") { shot("E08_next_set", settle: 1.2) }
+            // second set: one more rep (+1 rep control) then log
+            let plus = app.buttons.matching(NSPredicate(format: "label == %@", "Add")).allElementsBoundByIndex
+            if plus.count >= 2 { plus[1].tap(); shot("E09_reps_plus", settle: 0.6) }
+            if log.waitForExistence(timeout: 3) { log.tap(); burst("E10_after_log2", count: 5); shot("E11_resting2", settle: 1.5) }
+        }
+        // back to overview to see the logged sets
+        if tapLabel("Back to workout") || tapLabel("Close") { shot("E20_overview_after", settle: 1.2) }
+        app.swipeDown(velocity: .fast)
+        shot("E21_after", settle: 1.0)
     }
 }

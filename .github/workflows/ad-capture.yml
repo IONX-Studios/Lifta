@@ -49,8 +49,27 @@ jobs:
             -derivedDataPath dd -only-testing:LiftLogUITests -resultBundlePath out/result.xcresult \
             TEST_RUNNER_SHOT_DIR="$PWD/out/shots" TEST_RUNNER_AD_THEME=${{ matrix.theme }} > out/test.log 2>&1 || echo "tests reported failures"
           kill -INT $REC; wait $REC || true
-          tail -40 out/test.log
-          ls -la out/shots | head -80
+          tail -30 out/test.log
+      - name: Export screenshots from the result bundle
+        if: always()
+        run: |
+          mkdir -p out/att
+          xcrun xcresulttool export attachments --path out/result.xcresult --output-path out/att || true
+          python3 - <<'PY'
+          import json, os, shutil
+          src = 'out/att'; dst = 'out/shots'
+          os.makedirs(dst, exist_ok=True)
+          man = json.load(open(os.path.join(src, 'manifest.json')))
+          n = 0
+          for test in man:
+              for a in test.get('attachments', []):
+                  name = a.get('suggestedHumanReadableName') or a['exportedFileName']
+                  base = name.split('_0_')[0] if '_0_' in name else os.path.splitext(name)[0]
+                  ext = os.path.splitext(a['exportedFileName'])[1]
+                  shutil.copy(os.path.join(src, a['exportedFileName']), os.path.join(dst, base + ext)); n += 1
+          print('exported', n)
+          PY
+          ls out/shots | head -100
       - uses: actions/upload-artifact@v4
         if: always()
         with:
