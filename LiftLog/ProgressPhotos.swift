@@ -14,7 +14,8 @@ struct PhotosView: View {
     @State private var filter = "All"
     @State private var adding = false
     @State private var linking = false
-    @State private var detail: BodyLog?
+    /// Every photo opens in the same viewer (swipe, Not me, Edit, Compare, Delete), wherever you tap it.
+    @State private var viewer: PhotoOpen?
     @AppStorage("photoColumns") private var cols = 3
     @State private var zoom: CGFloat = 1
     @State private var zoomBase: Int?
@@ -92,7 +93,7 @@ struct PhotosView: View {
             switch mode {
             case .timeline: timeline
             case .compare: CompareView(photos: logs.filter { $0.hasPhoto && $0.flag == nil })
-            case .best: BestView(photos: logs.filter { $0.hasPhoto && $0.flag == nil }) { detail = $0 }
+            case .best: BestView(photos: logs.filter { $0.hasPhoto && $0.flag == nil }) { l, all in viewer = PhotoOpen(photos: all, start: all.firstIndex { $0 === l } ?? 0) }
             }
         }
         .sheet(isPresented: $adding) { AddPhotosSheet() }
@@ -105,7 +106,7 @@ struct PhotosView: View {
             }
         } message: { Text("They're removed from Lifta for good. Originals in your Photos library stay.") }
         .sheet(isPresented: $linking) { AlbumPickerSheet() }
-        .sheet(item: $detail) { PhotoDetailSheet(log: $0) }
+        .sheet(item: $viewer) { v in PhotoPager(photos: v.photos, start: v.start) }
     }
 
     /// One tile per pose per day: shots of the exact same named pose stack into a folder showing the best one.
@@ -141,7 +142,7 @@ struct PhotosView: View {
                             Button {
                                 if selecting {
                                     for l in g { if selected.contains(l.persistentModelID) { selected.remove(l.persistentModelID) } else { selected.insert(l.persistentModelID) } }
-                                } else if g.count == 1 { detail = g[0] } else { folder = PhotoFolder(photos: g) }
+                                } else if g.count == 1 { let all = photos; viewer = PhotoOpen(photos: all, start: all.firstIndex { $0 === g[0] } ?? 0) } else { folder = PhotoFolder(photos: g) }
                             } label: {
                                 Thumb(log: g[0], compact: cols >= 5, corner: cols >= 10 ? 1 : cols >= 5 ? 4 : 10)
                                     .overlay {
@@ -265,6 +266,12 @@ struct SelectBadge: View {
 
 struct PagerStart: Identifiable { let index: Int; var id: Int { index } }
 
+struct PhotoOpen: Identifiable {
+    let id = UUID()
+    let photos: [BodyLog]
+    let start: Int
+}
+
 /// Full-screen swipe through photos with one-tap Keep / Not me / Delete. Used by Review and photo groups.
 struct PhotoPager: View {
     let photos: [BodyLog]
@@ -327,7 +334,11 @@ struct PhotoPager: View {
                 action("Delete", "trash", .red) { ctx.delete(l); done(l) }
                 action("Not me", "person.fill.xmark", .orange) { l.flag = "notYou"; l.needsReview = true; done(l) }
                 action("Edit", "slider.horizontal.3", .gray) { detail = l }
-                action("Keep", "checkmark", .green) { l.flag = nil; l.needsReview = false; done(l) }
+                if l.needsReview || l.flag != nil {
+                    action("Keep", "checkmark", .green) { l.flag = nil; l.needsReview = false; done(l) }
+                } else {
+                    action(l.starred ? "Unlock" : "Lock best", l.starred ? "star.slash" : "star.fill", .yellow) { l.starred.toggle(); try? ctx.save() }
+                }
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
@@ -691,8 +702,11 @@ enum AIOverview {
 /// session replaces the old best if it's close (BestShot), and bests older than 6 weeks drop out.
 struct BestView: View {
     let photos: [BodyLog]
-    var onTap: (BodyLog) -> Void
+    /// The tapped photo and every best shot, so the viewer can swipe through them all.
+    var onTap: (BodyLog, [BodyLog]) -> Void
     @State private var files: [URL] = []
+    @State private var rechecking = false
+    @Environment(\.modelContext) private var ctx
 
     private var picks: [(pose: String, log: BodyLog)] {
         guard let newest = photos.map(\.date).max() else { return [] }
@@ -726,11 +740,17 @@ struct BestView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Physique overview · \(p.count) poses").font(.title3.bold())
                 Text("Newest shot wins if it's as good. Bests older than 6 weeks drop out. ★ locks one in.").font(.caption).foregroundStyle(.secondary)
+                Button { Task { await recheck() } } label: {
+                    Label(rechecking ? "Re-checking every photo…" : "Re-check poses and rebuild", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .disabled(rechecking)
+                .padding(.top, 4)
             }
             if p.isEmpty { Text("Add some progress photos first.").foregroundStyle(.secondary).card() }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(p, id: \.pose) { x in
-                    Button { onTap(x.log) } label: { tile(x.pose, x.log, fresh: x.log.date >= lastDay) }.buttonStyle(.plain)
+                    Button { onTap(x.log, p.map(\.log)) } label: { tile(x.pose, x.log, fresh: x.log.date >= lastDay) }.buttonStyle(.plain)
                 }
             }
             if !files.isEmpty {
@@ -747,6 +767,17 @@ struct BestView: View {
             }
             files = out
         }
+    }
+
+    /// Reads every photo again with the latest rules and your corrections, then the grid rebuilds itself.
+    private func recheck() async {
+        rechecking = true
+        while PhotoCheck.isRunning { try? await Task.sleep(nanoseconds: 300_000_000) }   // let a running pass finish first
+        let all = (try? ctx.fetch(FetchDescriptor<BodyLog>(predicate: #Predicate { $0.hasPhoto }))) ?? []
+        for l in all where l.checked >= 1 { l.checked = 1 }   // 1, not 0: dates you set stay as they are
+        try? ctx.save()
+        await PhotoCheck.run(ctx)
+        rechecking = false
     }
 
     private func tile(_ pose: String, _ log: BodyLog, fresh: Bool) -> some View {
@@ -791,19 +822,24 @@ struct PhotoDetailSheet: View {
                 Section {
                     Picker(selection: Binding(get: { log.pose ?? "" }, set: { id in
                         log.pose = id.isEmpty ? nil : id
-                        // The pose's own tags replace guesses that came with the old pose.
-                        if let p = PhysiquePose.named(id) { log.tags = p.tags }
+                        log.poseByHand = !id.isEmpty
+                        // The pose's own tags replace guesses that came with the old pose (bare-leg tags only if it had them).
+                        if let p = PhysiquePose.named(id) { log.tags = PoseKNN.tags(for: p, keepingLegsFrom: log.allTags) }
+                        save()
+                        // Your correction teaches the photos Lifta labelled itself.
+                        Task { await PhotoCheck.relabel(ctx) }
                     })) {
                         Text("Not a set pose").tag("")
                         ForEach(PhysiquePose.all) { p in Text(p.name).tag(p.id) }
                     } label: { Label("Pose", systemImage: "figure.arms.open") }
-                } footer: { Text("Wrong pose? Pick the right one. The Best tab uses this.") }
+                } footer: { Text(log.poseByHand ? "Set by you. Lifta learns from it and re-checks its own guesses on your other photos." : "Wrong pose? Pick the right one. Lifta learns from your fixes.") }
                 Section("Shows") {
                     ForEach(PhotoTag.all, id: \.self) { t in
                         Button {
                             var tags = log.allTags
                             if tags.contains(t) { tags.removeAll { $0 == t } } else { tags.append(t) }
                             log.tags = tags
+                            save()
                         } label: {
                             HStack {
                                 Text(t).foregroundStyle(.primary)
@@ -819,12 +855,18 @@ struct PhotoDetailSheet: View {
                 Section { Button { comparing = true } label: { Label("Compare to latest", systemImage: "rectangle.split.2x1") } }
                 if log.flag != nil {
                     Section {
-                        Button("This is me, keep it") { log.flag = nil; log.needsReview = false }
+                        Button("This is me, keep it") { log.flag = nil; log.needsReview = false; save() }
                     } footer: { Text(log.flag == "notYou" ? "Set aside: the face didn't match your other photos." : "Set aside: it doesn't look like a gym or physique shot.") }
+                } else {
+                    Section {
+                        Button("Not me", role: .destructive) { log.flag = "notYou"; log.needsReview = true; save(); dismiss() }
+                    } footer: { Text("Hides it and teaches Lifta that face isn't yours.") }
                 }
                 Section {
-                    Toggle("Best shot ★", isOn: $log.starred).tint(.yellow)
+                    Toggle("Lock as best ★", isOn: $log.starred).tint(.yellow)
                     DatePicker("Taken", selection: $log.date, displayedComponents: .date)
+                } footer: {
+                    Text("The Best tab picks your best recent shot of each pose by itself. Lock one to keep it there no matter what.")
                 }
                 Section {
                     Button("Delete photo", role: .destructive) { confirmDelete = true }
@@ -834,10 +876,17 @@ struct PhotoDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { log.needsReview = false; try? ctx.save(); dismiss() } } }
             .sheet(isPresented: $comparing) { CompareToLatestSheet(log: log) }
+            .onChange(of: log.starred) { save() }
+            .onChange(of: log.date) { save() }
+            .onDisappear { save() }   // closing by swiping down keeps your changes too
             .confirmationDialog("Delete this photo?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete photo", role: .destructive) { ctx.delete(log); try? ctx.save(); dismiss() }
             } message: { Text("It's removed from Lifta for good.") }
         }
+    }
+    private func save() {
+        guard !log.isDeleted else { return }
+        do { try ctx.save() } catch { print("PhotoDetailSheet: save failed: \(error)") }
     }
 }
 

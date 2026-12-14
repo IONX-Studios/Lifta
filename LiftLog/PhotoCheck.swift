@@ -7,7 +7,7 @@ import Vision
 /// is skin showing where the tags say (no "legs" in jeans, no work shirts), is it your face, and when was it really taken.
 /// All on the phone. Re-run on every photo whenever `version` goes up, and on new photos after each import.
 enum PhotoCheck {
-    static let version = 2
+    static let version = 3   // 3: stores body-shape features so your pose fixes can teach the rest
 
     // MARK: Skin
 
@@ -165,6 +165,7 @@ enum PhotoCheck {
     // MARK: The pass
 
     private static var running = false
+    static var isRunning: Bool { running }
 
     /// Checks photos not yet seen by this version: real date, pose and tags, gym-or-not for library finds, and who it is.
     @MainActor static func run(_ ctx: ModelContext) async {
@@ -180,17 +181,18 @@ enum PhotoCheck {
             if l.checked == 0, let d = assetDate(l.assetID), abs(d.timeIntervalSince(l.date)) > 3600 { l.date = d }
             guard let data = l.photo else { l.checked = version; continue }
             let fromLibrary = l.assetID != nil && l.assetID?.contains("#") != true && l.needsReview
-            let result = await Task.detached(priority: .utility) { () -> (String?, [String], Skin, Data?, Double)? in
+            let result = await Task.detached(priority: .utility) { () -> (String?, [String], Skin, Data?, Double, [Double])? in
                 guard let ui = UIImage(data: data), let cg = upright(ui) else { return nil }
                 let (r, s) = read(cg)
                 let face = facePrint(cg)
-                guard r != nil else { return nil }   // no body found: no skin numbers, so change nothing but the face
-                return (r?.isPose == true ? r?.label : nil, r?.tags ?? [], s, face, PoseEngine.stillScore(cg, r))
+                guard let r else { return nil }   // no body found: no skin numbers, so change nothing
+                return (r.isPose ? r.label : nil, r.tags, s, face, PoseEngine.stillScore(cg, r), PoseKNN.features(r.points))
             }.value
             guard !l.isDeleted else { continue }   // deleted while it was being read
             if let res = result {
-                let (pose, newTags, skin, face, score) = res
-                if let pose { l.pose = pose }
+                let (pose, newTags, skin, face, score, shape) = res
+                if let pose, !l.poseByHand { l.pose = pose }   // a pose you picked is never overwritten
+                l.poseFeatures = shape
                 if l.assetID?.contains("#") != true, score > 0 { l.score = score }
                 // Only ever take tags away for covered parts; your own tags otherwise stay.
                 l.tags = tags(l.allTags, skin: skin)
@@ -204,6 +206,25 @@ enum PhotoCheck {
         }
         flagStrangers(all)
         try? ctx.save()
+        await relabel(ctx)
+    }
+
+    /// Re-labels the photos Lifta labelled itself using the ones you labelled by hand (nearest body shapes).
+    @MainActor static func relabel(_ ctx: ModelContext) async {
+        let all = ((try? ctx.fetch(FetchDescriptor<BodyLog>(predicate: #Predicate { $0.hasPhoto }))) ?? []).filter { !$0.isDeleted }
+        let examples = all.filter { $0.poseByHand && !$0.poseFeatures.isEmpty }.compactMap { l in l.pose.map { (features: l.poseFeatures, pose: $0) } }
+        guard !examples.isEmpty else { return }
+        var changed = 0
+        for l in all where !l.poseByHand && !l.poseFeatures.isEmpty {
+            guard let p = PoseKNN.classify(l.poseFeatures, examples: examples), p != l.pose, let pose = PhysiquePose.named(p) else { continue }
+            // Swap only the old pose's tags for the new pose's; tags you added and the bare-skin trims stay.
+            let old = l.pose.flatMap(PhysiquePose.named)?.tags ?? []
+            let kept = l.allTags.filter { !old.contains($0) }
+            l.pose = p
+            l.tags = kept + PoseKNN.tags(for: pose, keepingLegsFrom: l.allTags).filter { !kept.contains($0) }
+            changed += 1
+        }
+        if changed > 0 { try? ctx.save(); print("PhotoCheck: relabelled \(changed) photos from your corrections") }
     }
 
     /// Your faces come from photos you kept (reviewed, not flagged). New finds whose face is clearly someone else's are set aside.

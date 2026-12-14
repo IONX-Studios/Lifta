@@ -678,3 +678,31 @@ final class Round6Tests: XCTestCase {
         XCTAssertFalse(PhotoCheck.isStranger(toMine: 0.3, toOthers: 0.6, spread: 0.4, mineCount: 5))
     }
 }
+
+final class Round7Tests: XCTestCase {
+    private func pts(armsUp: Bool, back: Bool = false) -> [String: [Double]] {
+        var p: [String: [Double]] = ["left_shoulder_1_joint": [0.4, 0.7], "right_shoulder_1_joint": [0.6, 0.7],
+                                     "left_upLeg_joint": [0.45, 0.4], "right_upLeg_joint": [0.55, 0.4],
+                                     "left_forearm_joint": [0.28, armsUp ? 0.72 : 0.55], "right_forearm_joint": [0.72, armsUp ? 0.72 : 0.55],
+                                     "left_hand_joint": [0.3, armsUp ? 0.86 : 0.42], "right_hand_joint": [0.7, armsUp ? 0.86 : 0.42]]
+        if !back { p["head_joint"] = [0.5, 0.82]; p["left_eye_joint"] = [0.48, 0.84]; p["right_eye_joint"] = [0.52, 0.84] }
+        return p
+    }
+
+    func testLearnsPoseFromCorrections() {
+        let ex = [(features: PoseKNN.features(pts(armsUp: true, back: true)), pose: "back-double"),
+                  (features: PoseKNN.features(pts(armsUp: false)), pose: "front")]
+        // A back shot with arms up (no face) matches your back-double example, not the front one.
+        XCTAssertEqual(PoseKNN.classify(PoseKNN.features(pts(armsUp: true, back: true)), examples: ex), "back-double")
+        XCTAssertEqual(PoseKNN.classify(PoseKNN.features(pts(armsUp: false)), examples: ex), "front")
+        XCTAssertNil(PoseKNN.classify([], examples: ex))
+        // Facing the other way is far apart even with the same arms; so are different arm positions.
+        XCTAssertGreaterThan(PoseKNN.distance(PoseKNN.features(pts(armsUp: true)), PoseKNN.features(pts(armsUp: true, back: true))), 0.45)
+        XCTAssertGreaterThan(PoseKNN.distance(PoseKNN.features(pts(armsUp: true)), PoseKNN.features(pts(armsUp: false))), 0.3)
+    }
+
+    func testPoseTagsKeepPantsRule() {
+        let p = PhysiquePose.named("front")!
+        XCTAssertFalse(PoseKNN.tags(for: p, keepingLegsFrom: ["Front", "Chest"]).contains("Quads"))
+    }
+}

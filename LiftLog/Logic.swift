@@ -1153,3 +1153,56 @@ enum FormCoach {
         return nil
     }
 }
+
+/// Learns your poses from your own corrections: each photo's body shape is a point; a photo Lifta labelled itself takes
+/// the pose of the nearest photos you labelled by hand, when they're close and agree. Rules handle everything else.
+enum PoseKNN {
+    static let joints = ["head_joint", "left_eye_joint", "right_eye_joint", "left_shoulder_1_joint", "right_shoulder_1_joint",
+                         "left_forearm_joint", "right_forearm_joint", "left_hand_joint", "right_hand_joint",
+                         "left_upLeg_joint", "right_upLeg_joint", "left_leg_joint", "right_leg_joint", "left_foot_joint", "right_foot_joint"]
+
+    /// Per joint: x, y relative to the shoulders' midpoint in torso lengths, and 1/0 for seen. Empty when no shoulders.
+    static func features(_ points: [String: [Double]]) -> [Double] {
+        let s = ["left_shoulder_1_joint", "right_shoulder_1_joint"].compactMap { points[$0] }
+        guard !s.isEmpty else { return [] }
+        let cx = s.map { $0[0] }.reduce(0, +) / Double(s.count), cy = s.map { $0[1] }.reduce(0, +) / Double(s.count)
+        let hips = ["left_upLeg_joint", "right_upLeg_joint"].compactMap { points[$0] }
+        let hy = hips.isEmpty ? cy - 0.3 : hips.map { $0[1] }.reduce(0, +) / Double(hips.count)
+        let scale = max(cy - hy, 0.05)
+        return joints.flatMap { j -> [Double] in
+            guard let p = points[j] else { return [0, 0, 0] }
+            return [(p[0] - cx) / scale, (p[1] - cy) / scale, 1]
+        }
+    }
+
+    /// Mean distance over joints seen in both, plus a penalty for each joint seen in only one (front vs back shows here).
+    static func distance(_ a: [Double], _ b: [Double]) -> Double {
+        guard a.count == b.count, !a.isEmpty else { return .infinity }
+        var sum = 0.0, n = 0.0
+        for i in stride(from: 0, to: a.count, by: 3) {
+            let sa = a[i + 2] > 0, sb = b[i + 2] > 0
+            if sa && sb { sum += hypot(a[i] - b[i], a[i + 1] - b[i + 1]); n += 1 }
+            else if sa != sb { sum += i == 0 ? 4 : 1; n += 1 }   // face seen in one only = facing the other way: strong signal
+        }
+        return n == 0 ? .infinity : sum / n
+    }
+
+    /// The pose of the nearest hand-labelled examples, if they're close enough and agree.
+    static func classify(_ f: [Double], examples: [(features: [Double], pose: String)], k: Int = 3, maxDistance: Double = 0.45) -> String? {
+        guard !f.isEmpty else { return nil }
+        let near = examples.map { (d: distance(f, $0.features), pose: $0.pose) }.filter { $0.d <= maxDistance }.sorted { $0.d < $1.d }.prefix(k)
+        guard let first = near.first else { return nil }
+        let votes = Dictionary(grouping: near, by: { $0.pose }).mapValues { $0.count }
+        let best = votes.max { ($0.value, $0.key == first.pose ? 1 : 0) < ($1.value, $1.key == first.pose ? 1 : 0) }
+        // One example must be very close; several must mostly agree.
+        if near.count == 1 { return first.d <= maxDistance * 0.7 ? first.pose : nil }
+        return (best?.value ?? 0) * 2 > near.count ? best?.key : nil
+    }
+
+    static let legTags: Set<String> = ["Quads", "Hamstrings", "Glutes", "Calves", "Legs"]
+
+    /// A pose's tags, keeping leg tags only if the photo already had them (so pants don't turn into "Quads").
+    static func tags(for p: PhysiquePose, keepingLegsFrom old: [String]) -> [String] {
+        p.tags.filter { !legTags.contains($0) || old.contains($0) } + old.filter { legTags.contains($0) && !p.tags.contains($0) }
+    }
+}

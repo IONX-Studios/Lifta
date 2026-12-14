@@ -437,7 +437,7 @@ struct WorkoutSummary: View {
     @State private var adding: [BodyLog] = []
     @State private var deleting: Workout?
     @State private var addingExercise = false
-    @State private var photo: BodyLog?
+    @State private var viewer: PhotoOpen?
     @State private var folder: PhotoFolder?
     @State private var playing: PlayVideo?
     @State private var pickingVideo = false
@@ -457,7 +457,7 @@ struct WorkoutSummary: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(PhotosView.folders(mine), id: \.first!.persistentModelID) { g in
-                                Button { if g.count == 1 { photo = g[0] } else { folder = PhotoFolder(photos: g) } } label: {
+                                Button { if g.count == 1 { viewer = PhotoOpen(photos: mine, start: mine.firstIndex { $0 === g[0] } ?? 0) } else { folder = PhotoFolder(photos: g) } } label: {
                                     Thumb(log: g[0], label: g[0].pose.flatMap { PhysiquePose.named($0)?.name } ?? g[0].allTags.first ?? "")
                                         .frame(width: 84)
                                         .overlay(alignment: .topLeading) {
@@ -573,7 +573,7 @@ struct WorkoutSummary: View {
         .sheet(item: $formFor) { e in
             if let ex = Store.library(ctx)[e.exerciseName] { NavigationStack { HowToView(exercise: ex) } }
         }
-        .sheet(item: $photo) { PhotoDetailSheet(log: $0) }
+        .sheet(item: $viewer) { v in PhotoPager(photos: v.photos, start: v.start) }
         .sheet(item: $folder) { PhotoFolderSheet(folder: $0) }
         .fullScreenCover(item: $playing) { v in VideoPlayer(player: AVPlayer(url: v.url)).ignoresSafeArea().overlay(alignment: .topLeading) {
             Button { playing = nil } label: { Image(systemName: "xmark.circle.fill").font(.title).padding() }.accessibilityLabel("Close video")

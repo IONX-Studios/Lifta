@@ -286,6 +286,10 @@ extension PartnerSet: LoggableSet {}
     var checked: Int = 0
     /// Face fingerprint (archived VNFeaturePrintObservation) used to tell you from other people.
     @Attribute(.externalStorage) var facePrint: Data?
+    /// Body shape from the pose read (PoseKNN.features), so your corrections can teach Lifta your poses.
+    var poseFeatures: [Double] = []
+    /// You picked this pose yourself: it's never changed automatically and teaches the others.
+    var poseByHand: Bool = false
 
     var allTags: [String] { tags.isEmpty ? [tag] : tags }
 
