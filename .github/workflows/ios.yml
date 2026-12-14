@@ -34,6 +34,28 @@ jobs:
           codesign --force --sign - --entitlements ci/health.entitlements Payload/LiftLog.app
           codesign -d --entitlements - Payload/LiftLog.app
           zip -qr Lifta-health.ipa Payload
+      - name: Build for the iPhone simulator (for Appetize)
+        run: |
+          xcodebuild build -project LiftLog.xcodeproj -scheme LiftLog -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO -quiet
+          (cd simbuild/Build/Products/Debug-iphonesimulator && zip -qr "$GITHUB_WORKSPACE/Lifta-simulator.zip" LiftLog.app)
+      - name: Upload to Appetize (only when the APPETIZE_API_KEY secret is set)
+        env:
+          APPETIZE_API_KEY: ${{ secrets.APPETIZE_API_KEY }}
+          APPETIZE_PUBLIC_KEY: ${{ vars.APPETIZE_PUBLIC_KEY }}
+        run: |
+          if [ -z "$APPETIZE_API_KEY" ]; then echo "No APPETIZE_API_KEY secret; skipping upload."; exit 0; fi
+          # Same public key each time keeps one link that always runs the newest build.
+          URL="https://api.appetize.io/v1/apps${APPETIZE_PUBLIC_KEY:+/$APPETIZE_PUBLIC_KEY}"
+          curl -sS --fail-with-body -X POST "$URL" -H "X-API-KEY: $APPETIZE_API_KEY" \
+            -F "file=@Lifta-simulator.zip" -F "platform=ios" -o appetize.json
+          KEY=$(python3 -c "import json; print(json.load(open('appetize.json'))['publicKey'])")
+          echo "::notice title=Lifta simulator::https://appetize.io/app/$KEY  (save $KEY as the APPETIZE_PUBLIC_KEY repo variable to keep this link)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lifta-simulator
+          path: Lifta-simulator.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Lifta-unsigned-ipa
