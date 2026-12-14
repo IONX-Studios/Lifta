@@ -11,7 +11,7 @@ import UIKit
     private static let cacheKey = "isPro"
 
     /// Cached so ads don't flash on launch for subscribers before StoreKit answers.
-    private(set) var isPro = UserDefaults.standard.bool(forKey: ProStore.cacheKey)
+    private(set) var isPro = UserDefaults.standard.bool(forKey: ProStore.cacheKey) || ProcessInfo.processInfo.arguments.contains("-adProMode")
     private(set) var product: Product?
     private(set) var loaded = false
     private var updates: Task<Void, Never>?
@@ -32,6 +32,9 @@ import UIKit
     }
 
     func refresh() async {
+        #if DEBUG
+        if AdDemo.pro { isPro = true; return }
+        #endif
         var active = false
         for await result in StoreKit.Transaction.currentEntitlements {
             if case .verified(let t) = result, t.productID == Self.productID, t.revocationDate == nil { active = true }

@@ -66,10 +66,21 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios.tests
     dependencies:
       - target: LiftLog
+  LiftLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [LiftLogUITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios.uitests
+        TEST_TARGET_NAME: LiftLog
+    dependencies:
+      - target: LiftLog
 schemes:
   LiftLog:
     build:
       targets:
         LiftLog: all
     test:
-      targets: [LiftLogTests]
+      targets: [LiftLogTests, LiftLogUITests]

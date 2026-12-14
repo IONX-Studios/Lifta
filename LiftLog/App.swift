@@ -9,6 +9,9 @@ struct LiftLogApp: App {
 
     init() {
         Seed.ifNeeded(container.mainContext)
+        #if DEBUG
+        AdDemo.seedIfRequested(container.mainContext)
+        #endif
         PhoneSync.shared.start(container: container, timer: timer)
         Places.shared.start()
         RestIntent.handler = { change in

@@ -1,0 +1,61 @@
+name: Ad capture
+# Branch-only workflow for the Lifta ad: runs the real app on an iPhone simulator,
+# saves full-resolution screenshots and a screen recording as an artifact.
+on:
+  push:
+    branches: [ad/screenshots]
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash
+jobs:
+  capture:
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [ember, chalk]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)
+          sudo xcode-select -s "$X" && xcodebuild -version
+      - name: Generate Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Boot a clean iPhone simulator
+        run: |
+          RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(sorted(r,key=lambda x:[int(p) for p in x['version'].split('.')])[-1]['identifier'])")
+          DT=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devicetypes']; n=[x for x in d if x['name'] in ('iPhone 16 Pro','iPhone 17 Pro','iPhone 15 Pro')]; print(n[0]['identifier'])")
+          UDID=$(xcrun simctl create "AdPhone" "$DT" "$RT")
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance ${{ matrix.theme == 'chalk' && 'light' || 'dark' }}
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl list devices | grep AdPhone
+      - name: Build for testing
+        run: |
+          xcodebuild build-for-testing -project LiftLog.xcodeproj -scheme LiftLog -destination "id=$UDID" \
+            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Run capture (recording the screen)
+        run: |
+          mkdir -p out/shots
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force out/screen.mp4 & REC=$!
+          sleep 2
+          xcodebuild test-without-building -project LiftLog.xcodeproj -scheme LiftLog -destination "id=$UDID" \
+            -derivedDataPath dd -only-testing:LiftLogUITests -resultBundlePath out/result.xcresult \
+            TEST_RUNNER_SHOT_DIR="$PWD/out/shots" TEST_RUNNER_AD_THEME=${{ matrix.theme }} > out/test.log 2>&1 || echo "tests reported failures"
+          kill -INT $REC; wait $REC || true
+          tail -40 out/test.log
+          ls -la out/shots | head -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ad-capture-${{ matrix.theme }}
+          path: |
+            out/shots
+            out/screen.mp4
+            out/test.log
