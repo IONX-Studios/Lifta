@@ -264,7 +264,7 @@ struct OnboardingView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: open) // let setup close first
         } label: {
             Label(title, systemImage: icon).font(.subheadline.weight(.semibold)).foregroundStyle(Color.accent).multilineTextAlignment(.leading)
-                .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 56, alignment: .leading)
+                .padding(12).frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity, alignment: .leading)
                 .background(Color.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
