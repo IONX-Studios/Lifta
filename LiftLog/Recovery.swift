@@ -232,9 +232,9 @@ struct RecoveryCard: View {
                 Button("Mild") { RecoveryData.mark(s, level: 1, ctx) }
                 Button("Sore") { RecoveryData.mark(s, level: 2, ctx) }
                 Button("Very sore") { RecoveryData.mark(s, level: 3, ctx) }
-            } label: { Text("Still sore").font(.caption.weight(.semibold)).frame(minHeight: 36) }
+            } label: { Text("Still sore").fixedSize().font(.caption.weight(.semibold)).frame(minHeight: 36) }
             Button { withAnimation { RecoveryData.mark(s, level: 0, ctx) } } label: {
-                Label("Not sore", systemImage: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Color.onAccent)
+                Text("Not sore").fixedSize().font(.caption.weight(.bold)).foregroundStyle(Color.onAccent)
                     .padding(.horizontal, 10).frame(minHeight: 36).background(Color.accent, in: Capsule())
             }
             .buttonStyle(.plain)
