@@ -434,6 +434,7 @@ struct WorkoutSummary: View {
     let workout: Workout
     @Environment(\.modelContext) private var ctx
     @Query(sort: \BodyLog.date) private var logs: [BodyLog]
+    @Query(sort: \Workout.start, order: .reverse) private var workouts: [Workout]
     @State private var adding: [BodyLog] = []
     @State private var deleting: Workout?
     @State private var addingExercise = false
@@ -447,6 +448,8 @@ struct WorkoutSummary: View {
     @State private var supersetting: WorkoutExercise?
     @State private var swappingPast: WorkoutExercise?
     @State private var formFor: WorkoutExercise?
+    @State private var vitals: WorkoutVitals?
+    @AppStorage(Prefs.health) private var health = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -479,12 +482,13 @@ struct WorkoutSummary: View {
                 Section {
                     ForEach(trained, id: \.self) { m in
                         let n = workout.pump[m] ?? 0
+                        let guess = n == 0 ? RecoveryData.pump(workout, m, history: workouts) : 0
                         HStack {
                             Text(m)
                             Spacer()
                             ForEach(1...5, id: \.self) { k in
                                 Button { workout.pump[m] = (n == k ? 0 : k) } label: {
-                                    Image(systemName: k <= n ? "circle.fill" : "circle").foregroundStyle(k <= n ? Color.accent : Color.secondary)
+                                    Image(systemName: k <= n ? "circle.fill" : "circle").foregroundStyle(k <= n ? Color.accent : k <= guess ? Color.accent.opacity(0.6) : Color.secondary)
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -493,8 +497,9 @@ struct WorkoutSummary: View {
                         .accessibilityLabel("\(m) pump \(n) out of 5")
                         .accessibilityAdjustableAction { d in workout.pump[m] = max(0, min(5, n + (d == .increment ? 1 : -1))) }
                     }
-                } header: { Text("Pump") } footer: { Text("Tap a dot to set how pumped each muscle got.") }
+                } header: { Text("Pump") } footer: { Text("Tap a dot to set how pumped each muscle got. Colored outlines are Lifta's guess.") }
             }
+            if let vitals, !vitals.isEmpty { WorkoutVitalsSection(vitals: vitals) }
             let list = workout.sortedEntries
             ForEach(Array(list.enumerated()), id: \.element.id) { idx, e in
                 Section {
@@ -584,6 +589,10 @@ struct WorkoutSummary: View {
             Task { if let name = await LiftVideo.save(item) { s.video = name; try? ctx.save() }; videoItem = nil }
         }
         .onDisappear { try? ctx.save() }
+        .task {
+            guard health, let end = workout.end, end > workout.start else { return }
+            vitals = await Vitals.workout(from: workout.start, to: end)
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(role: .destructive) { deleting = workout } label: { Image(systemName: "trash") }.accessibilityLabel("Delete workout")

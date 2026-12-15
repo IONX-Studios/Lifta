@@ -36,6 +36,7 @@ struct WatchRoot: View {
             }
         }
         .onChange(of: sync.snapshot == nil, initial: true) { _, none in
+            health.onUpdate = { [sync = sync] bpm, energy in sync.sendVitals(bpm: bpm, energy: energy) }
             if none { health.end() } else { health.start() }
         }
     }
@@ -59,7 +60,11 @@ struct SetPage: View {
                     Text(ex.name).font(.headline).foregroundStyle(.blue).lineLimit(2)
                     Spacer(minLength: 2)
                     if health.heartRate > 0 {
-                        Label("\(Int(health.heartRate))", systemImage: "heart.fill").font(.caption2).foregroundStyle(.red)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Label("\(Int(health.heartRate))", systemImage: "heart.fill").foregroundStyle(.red)
+                            if health.energy >= 1 { Text("\(Int(health.energy)) kcal").foregroundStyle(.orange) }
+                        }
+                        .font(.caption2)
                     }
                 }
                 Text("Set \(c.set + 1) of \(ex.sets.count) · RIR \(set.rir)").font(.caption2).foregroundStyle(.secondary)

@@ -52,7 +52,7 @@ import UserNotifications
     }
 }
 
-struct Point: Identifiable {
+struct Point: Identifiable, Equatable {
     let date: Date
     let value: Double
     var id: Date { date }
@@ -95,11 +95,14 @@ struct Point: Identifiable {
     /// The saved workout whose muscles have rested longest (pull yesterday → legs today), rotation order on ties.
     static func nextPlan(plans: [Plan], finished: [Workout]) -> Plan? {
         guard !plans.isEmpty else { return nil }
-        let lib = library(AppState.container.mainContext)
+        let ctx = AppState.container.mainContext
+        let lib = library(ctx)
         var last: [String: Date] = [:]
         for w in finished where w.end != nil {
             for e in w.entries where e.sets.contains(where: \.isHard) { last[e.muscle] = max(last[e.muscle] ?? .distantPast, w.start) }
         }
+        // A muscle you said is still sore counts as not rested at all.
+        for m in RecoveryData.states(finished, soreness: all(Soreness.self, ctx)) where m.isSore { last[m.muscle] = .now }
         let shapes = plans.map { p in (name: p.name, muscles: Set(p.items.compactMap { lib[$0.exerciseName]?.muscle })) }
         let after = finished.max(by: { $0.start < $1.start })?.planName
         let name = NextWorkout.pick(shapes, last: last, rotationAfter: after)
@@ -424,12 +427,20 @@ struct Point: Identifiable {
     static func applyFeedback(muscle: String, joint: Int, sore: Int, pump: Int, volume: Int, workout: Workout, _ ctx: ModelContext) -> String {
         ctx.insert(MuscleFeedback(muscle: muscle, joint: joint, sore: sore, pump: pump, volume: volume))
         let delta = FeedbackRule.setDelta(joint: joint, sore: sore, pump: pump, volume: volume)
+        if delta != 0, let done = adjustPlan(workout.planName, muscle: muscle, by: delta, ctx) { return done }
+        try? ctx.save()
+        return "\(muscle): keeping the same sets next time"
+    }
+
+    /// The exercise that gains or loses a set when a muscle's volume changes: its first one in the plan.
+    static func volumeItem(_ planName: String?, muscle: String, _ ctx: ModelContext) -> PlanItem? {
         let lib = library(ctx)
-        guard delta != 0, let name = workout.planName, let plan = all(Plan.self, ctx).first(where: { $0.name == name }),
-              let item = plan.sortedItems.first(where: { lib[$0.exerciseName]?.muscle == muscle }) else {
-            try? ctx.save()
-            return "\(muscle): keeping the same sets next time"
-        }
+        return all(Plan.self, ctx).first { $0.name == planName }?.sortedItems.first { lib[$0.exerciseName]?.muscle == muscle }
+    }
+
+    /// Changes next time's sets for a muscle in a saved workout. Returns a short summary, or nil when there's nothing to change.
+    static func adjustPlan(_ planName: String?, muscle: String, by delta: Int, _ ctx: ModelContext) -> String? {
+        guard planName != nil, let item = volumeItem(planName, muscle: muscle, ctx) else { return nil }
         item.sets = max(1, item.sets + delta)
         try? ctx.save()
         return "\(muscle): \(delta > 0 ? "+1" : "−1") set of \(item.exerciseName) next time"

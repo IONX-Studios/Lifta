@@ -102,6 +102,10 @@ struct OnboardingView: View {
         switch step {
         case .style:
             VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    shortcut("Mid-workout? Log now", "bolt.fill") { Router.shared.quickLog = true }
+                    shortcut("Import my history", "square.and.arrow.down") { Router.shared.importing = ImportRequest() }
+                }
                 styleCard("pro", "I know my lifts", "Fast logging, your own plans and exercises. No hand-holding.", "bolt.fill")
                 styleCard("new", "I'm new to this", "Lifta picks a plan, shows how to do every move, and tells you what weight to try next.", "graduationcap.fill")
                 Text("When did you start lifting?").font(.headline).padding(.top, 10)
@@ -250,6 +254,19 @@ struct OnboardingView: View {
         }
         try? ctx.save()
         onboarded = true
+    }
+
+    /// Leaves setup right away (everything can be set later) and opens what you came for.
+    private func shortcut(_ title: String, _ icon: String, _ open: @escaping () -> Void) -> some View {
+        Button {
+            finish()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: open) // let setup close first
+        } label: {
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold)).foregroundStyle(Color.accent).multilineTextAlignment(.leading)
+                .padding(12).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .background(Color.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 
     private func styleCard(_ id: String, _ title: String, _ blurb: String, _ icon: String) -> some View {

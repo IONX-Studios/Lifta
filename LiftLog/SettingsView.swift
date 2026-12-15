@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var backupError: String?
     @State private var importing = false
     @State private var importNote: String?
+    @State private var importingOther = false
 
     var body: some View {
         NavigationStack {
@@ -64,7 +65,20 @@ struct SettingsView: View {
                                 if let err = await HealthSync.authorize() { healthNote = err; health = false } else { healthNote = nil; HealthSync.syncAll(ctx) }
                             }
                         }
-                } header: { Text("Apple Health") } footer: { Text(healthNote ?? "Sends every workout (as strength training, with estimated calories), every weigh-in and your body-fat number to Apple Health, including ones from before you turned this on. New ones go as you log them.") }
+                } header: { Text("Apple Health") } footer: { Text(healthNote ?? "Sends every workout (as strength training, with estimated calories), every weigh-in and your body-fat number to Apple Health, including ones from before you turned this on. New ones go as you log them. Lifta also reads your heart rate, activity and sleep to show them here.") }
+
+                Section {
+                    Button { importingOther = true } label: { Label("Import from another app", systemImage: "square.and.arrow.down.on.square") }
+                } header: { Text("Import") } footer: {
+                    Text("Strong, Hevy, FitNotes, any CSV, typed notes, or weigh-ins from Apple Health.")
+                }
+
+                Section {
+                    LabeledContent("Data sharing", value: WidgetData.file == nil ? "Not available" : "On")
+                } header: { Text("Widget") } footer: {
+                    Text(WidgetData.file == nil ? "This install was signed without an App Group, so the widget can only open Lifta. Install Lifta-health.ipa and keep its extension when SideStore asks."
+                                                : "Hold your Home or Lock Screen, tap Edit, and add Lifta.")
+                }
 
                 Section {
                     Text("During a workout, say \u{201C}Log a set in Lifta\u{201D} (Siri asks for weight and reps) or \u{201C}Complete set in Lifta\u{201D} to log it as filled in.")
@@ -93,6 +107,7 @@ struct SettingsView: View {
                     importNote = "Couldn't read that file: \(error.localizedDescription)"
                 }
             }
+            .sheet(isPresented: $importingOther) { ImportSheet() }
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task {

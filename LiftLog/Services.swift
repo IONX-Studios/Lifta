@@ -6,6 +6,7 @@ import Observation
 import SwiftData
 import SwiftUI
 import UserNotifications
+import WidgetKit
 
 /// Shared by the app, Siri and background location events (which can launch the app without UI).
 @MainActor enum AppState {
@@ -33,6 +34,14 @@ import UserNotifications
 @Observable final class Router {
     static let shared = Router()
     var checkIn = false
+    var quickLog = false
+    var importing: ImportRequest?
+}
+
+/// Opens the import screen, with a file when another app shared one to Lifta.
+struct ImportRequest: Identifiable {
+    let id = UUID()
+    var url: URL?
 }
 
 // MARK: - Places (GPS gyms + home)
@@ -129,7 +138,7 @@ enum HealthSync {
     static func authorize() async -> String? {
         guard HKHealthStore.isHealthDataAvailable() else { return "Apple Health isn't available on this device." }
         do {
-            try await store.requestAuthorization(toShare: shareTypes, read: [])
+            try await store.requestAuthorization(toShare: shareTypes, read: Vitals.readTypes)
             return nil
         } catch {
             print("HealthSync: authorization failed: \(error)")
@@ -145,6 +154,37 @@ enum HealthSync {
         var s = sent(key)
         s.insert(id)
         UserDefaults.standard.set(Array(s), forKey: key)
+    }
+
+    /// Workouts and weigh-ins that came from another app are usually in Health already; don't send them twice.
+    static func skip(workouts: [Date] = [], weights: [Date] = []) {
+        for (key, dates) in [(sentWorkoutsKey, workouts), (sentWeightsKey, weights)] where !dates.isEmpty {
+            UserDefaults.standard.set(Array(sent(key).union(dates.map { Int($0.timeIntervalSince1970) })), forKey: key)
+        }
+    }
+
+    /// Weigh-ins Health has (smart scales, other apps) for days Lifta has none. Returns a message.
+    @MainActor static func importWeights(_ ctx: ModelContext) async -> String {
+        if let err = await authorize() { return err }
+        do {
+            let d = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.bodyMass))], sortDescriptors: [SortDescriptor(\.startDate)])
+            let cal = Calendar.current
+            var days = Set(Store.all(BodyLog.self, ctx).filter { $0.weight != nil }.map { cal.startOfDay(for: $0.date) })
+            var added: [Date] = []
+            for s in try await d.result(for: store) where days.insert(cal.startOfDay(for: s.startDate)).inserted {
+                let l = BodyLog(weight: (s.quantity.doubleValue(for: .pound()) * 10).rounded() / 10, photo: nil)
+                l.date = s.startDate
+                ctx.insert(l)
+                added.append(s.startDate)
+            }
+            skip(weights: added)
+            try ctx.save()
+            return added.isEmpty ? "No new weigh-ins in Apple Health. If there should be some, check that Lifta may read your weight there."
+                                 : "Added \(added.count) weigh-ins from Apple Health."
+        } catch {
+            print("HealthSync: weight import failed: \(error)")
+            return "Couldn't read Apple Health: \(error.localizedDescription)"
+        }
     }
 
     @MainActor private static var running = false
@@ -185,7 +225,7 @@ enum HealthSync {
         running = true
         Task { @MainActor in
             // People who turned Health on before calories and body fat were added get asked for those once.
-            do { try await store.requestAuthorization(toShare: shareTypes, read: []) } catch { print("HealthSync: re-authorize failed: \(error)") }
+            do { try await store.requestAuthorization(toShare: shareTypes, read: Vitals.readTypes) } catch { print("HealthSync: re-authorize failed: \(error)") }
             for j in jobs {
                 do {
                     try await j.run()
@@ -239,6 +279,32 @@ enum HealthSync {
             do { _ = try Activity.request(attributes: RestAttributes(workout: w.name), content: content) }
             catch { print("LiveRest: couldn't start Live Activity: \(error)") }
         }
+    }
+}
+
+// MARK: - Home Screen widget
+
+@MainActor enum WidgetSync {
+    private static var last: WidgetData?
+
+    /// Cheap to call often: the widget only reloads when something it shows changed.
+    static func push(_ ctx: ModelContext) {
+        guard WidgetData.file != nil else { return } // this install has no App Group; the widget shows its plain version
+        let workouts = Store.all(Workout.self, ctx), plans = Store.all(Plan.self, ctx).sorted { $0.created < $1.created }
+        let finished = workouts.filter { $0.end != nil }.sorted { $0.start > $1.start }
+        let active = workouts.first { $0.end == nil }
+        let tired = RecoveryData.states(finished, soreness: Store.all(Soreness.self, ctx)).filter { !$0.isReady }
+        let data = WidgetData(next: Store.nextPlan(plans: plans, finished: finished)?.name, active: active?.name,
+                              done: active?.doneSets ?? 0, total: active?.totalSets ?? 0,
+                              streak: Streak.weeks(finished.map(\.start), freezes: true),
+                              days: finished.map(\.start).filter { $0.timeIntervalSinceNow > -8 * 86_400 },
+                              target: min(max(plans.count, 3), 6), recovering: tired.map { .init(name: $0.muscle, readyAt: $0.readyAt) })
+        guard data != last else { return }
+        do {
+            try data.save()
+            last = data
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch { print("WidgetSync: couldn't save: \(error)") }
     }
 }
 
@@ -333,7 +399,11 @@ enum Backup {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        let f = try dec.decode(File.self, from: Data(contentsOf: url))
+        return try merge(dec.decode(File.self, from: Data(contentsOf: url)), ctx)
+    }
+
+    /// The same for data already in memory. Other apps' weigh-ins often have no time, so those go in `oneWeightPerDay`.
+    @MainActor static func merge(_ f: File, oneWeightPerDay: Bool = false, _ ctx: ModelContext) throws -> String {
         func key(_ d: Date) -> Int { Int(d.timeIntervalSince1970.rounded()) }
 
         var lib = Store.library(ctx)
@@ -370,9 +440,10 @@ enum Backup {
             workouts += 1
         }
 
-        let haveWeights = Set(Store.all(BodyLog.self, ctx).filter { $0.weight != nil }.map { key($0.date) })
+        func slot(_ d: Date) -> Int { key(oneWeightPerDay ? Calendar.current.startOfDay(for: d) : d) }
+        var haveWeights = Set(Store.all(BodyLog.self, ctx).filter { $0.weight != nil }.map { slot($0.date) })
         var weights = 0
-        for b in f.body where b.weight != nil && !haveWeights.contains(key(b.date)) {
+        for b in f.body where b.weight != nil && haveWeights.insert(slot(b.date)).inserted {
             let l = BodyLog(weight: b.weight, photo: nil, tag: b.tag)
             l.date = b.date
             ctx.insert(l)

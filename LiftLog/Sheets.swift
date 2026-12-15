@@ -240,6 +240,8 @@ struct CheckInSheet: View {
     @State private var photos: [BodyLog] = []
     @State private var measures: [String: Double] = [:]
     @State private var pump: [String: Int] = [:]
+    /// What Lifta thinks the pump was, shown faintly until you rate it.
+    @State private var guess: [String: Int] = [:]
 
     private var muscles: [String] {
         var seen: [String] = []
@@ -260,7 +262,7 @@ struct CheckInSheet: View {
                                     HStack(spacing: 4) {
                                         ForEach(1...5, id: \.self) { n in
                                             Button { pump[m] = n } label: {
-                                                Circle().fill(n <= pump[m, default: 0] ? Color.accent : Color(.tertiarySystemFill)).frame(width: 14, height: 14)
+                                                Circle().fill(pumpDot(n, m)).frame(width: 14, height: 14)
                                             }
                                             .buttonStyle(.plain)
                                             .accessibilityLabel("\(m) pump \(n) of 5")
@@ -273,7 +275,7 @@ struct CheckInSheet: View {
                             }
                         }
                         .padding(.vertical, 4)
-                    } header: { Text("Pump · \(w.name)") } footer: { Text("1 = barely felt it, 5 = skin-tight.") }
+                    } header: { Text("Pump · \(w.name)") } footer: { Text("1 = barely felt it, 5 = skin-tight. Faint dots are Lifta's guess from your sets, reps and rest; your rating teaches it.") }
                 }
                 Section("Weight") {
                     HStack {
@@ -314,8 +316,17 @@ struct CheckInSheet: View {
             .onAppear {
                 weight = logs.first(where: { $0.weight != nil })?.weight
                 pump = workout?.pump ?? [:]
+                if let w = workout {
+                    let past = Store.all(Workout.self, ctx).filter { $0.end != nil }.sorted { $0.start > $1.start }
+                    for m in muscles { guess[m] = RecoveryData.pump(w, m, history: past) }
+                }
             }
         }
+    }
+
+    private func pumpDot(_ n: Int, _ m: String) -> Color {
+        if let rated = pump[m] { return n <= rated ? Color.accent : Color(.tertiarySystemFill) }
+        return n <= guess[m, default: 0] ? Color.accent.opacity(0.35) : Color(.tertiarySystemFill)
     }
 
     private func save() {
@@ -449,6 +460,7 @@ struct FinishSheet: View {
         Store.finish(workout, ctx)
         HealthSync.syncAll(ctx)
         Ads.shared.workoutFinished()
+        Task { await Crew.shared.share(ctx) }
         dismiss()
     }
 

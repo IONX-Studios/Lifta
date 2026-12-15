@@ -57,6 +57,7 @@ struct WorkoutHub: View {
         .task(id: ads.interstitialPending) {
             guard ads.interstitialPending else { return }
             try? await Task.sleep(for: .milliseconds(700)) // let the finish sheet close first
+            guard AppState.active == nil, !ProStore.shared.isPro else { return }   // never over a running workout
             ads.interstitialPending = false
             showAd = true
         }
@@ -69,6 +70,11 @@ struct WorkoutHub: View {
                 Text("Workout").font(.system(size: 34, weight: .bold, design: .rounded))
             }
             Spacer()
+            Button { Router.shared.quickLog = true } label: {
+                Image(systemName: "bolt.fill").font(.title3.weight(.semibold)).foregroundStyle(Color.accent)
+                    .frame(width: 44, height: 44).background(Color.chip, in: Circle())
+            }
+            .accessibilityLabel("Log fast: type sets you've already done")
             Button { start(nil) } label: {
                 Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Color.onAccent)
                     .frame(width: 44, height: 44).background(Color.accent, in: Circle())

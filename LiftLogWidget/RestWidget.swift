@@ -4,7 +4,10 @@ import WidgetKit
 
 @main
 struct LiftLogWidgets: WidgetBundle {
-    var body: some Widget { RestLiveActivity() }
+    var body: some Widget {
+        TodayWidget()
+        RestLiveActivity()
+    }
 }
 
 struct RestLiveActivity: Widget {

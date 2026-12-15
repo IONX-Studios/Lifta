@@ -52,7 +52,7 @@ struct WatchSnapshot: Codable, Equatable {
             }
         case let .restTarget(t): s.restTarget = max(15, t)
         case .endRest: s.restStart = nil
-        case .startNext: break
+        case .startNext, .vitals: break
         }
         return s
     }
@@ -63,6 +63,8 @@ enum WatchCommand: Codable, Equatable {
     case restTarget(Int)
     case endRest
     case startNext
+    /// Heart rate and calories so far, from the watch's workout session.
+    case vitals(bpm: Double, energy: Double)
 }
 
 /// WatchConnectivity carries [String: Any]; we wrap JSON so both sides share one schema.

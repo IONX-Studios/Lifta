@@ -5,6 +5,9 @@ import Observation
 /// HealthKit strength workout: keeps the app running during the session and reads heart rate.
 @Observable final class WorkoutManager: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
     private(set) var heartRate: Double = 0
+    private(set) var energy: Double = 0
+    /// Called with heart rate and calories each time the watch measures them.
+    @ObservationIgnored var onUpdate: ((Double, Double) -> Void)?
     @ObservationIgnored private let store = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
     @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
@@ -50,13 +53,19 @@ import Observation
         s.end()
         b.endCollection(withEnd: Date()) { _, _ in b.finishWorkout { _, _ in } }
         heartRate = 0
+        energy = 0
     }
 
     func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
-        let hr = HKQuantityType(.heartRate)
-        guard collectedTypes.contains(hr), let q = workoutBuilder.statistics(for: hr)?.mostRecentQuantity() else { return }
-        let bpm = q.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
-        DispatchQueue.main.async { self.heartRate = bpm }
+        let hr = HKQuantityType(.heartRate), kcal = HKQuantityType(.activeEnergyBurned)
+        guard collectedTypes.contains(hr) || collectedTypes.contains(kcal) else { return }
+        let bpm = workoutBuilder.statistics(for: hr)?.mostRecentQuantity()?.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
+        let burned = workoutBuilder.statistics(for: kcal)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+        DispatchQueue.main.async {
+            if let bpm { self.heartRate = bpm }
+            if let burned { self.energy = burned }
+            self.onUpdate?(self.heartRate, self.energy)
+        }
     }
 
     func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}

@@ -145,7 +145,7 @@ import SwiftData
 final class BackupTests: XCTestCase {
     @MainActor private func container() throws -> ModelContainer {
         try ModelContainer(for: Gym.self, Exercise.self, Plan.self, PlanItem.self, Workout.self, WorkoutExercise.self, SetLog.self, Partner.self, PartnerSet.self,
-                           BodyLog.self, MuscleFeedback.self, Measurement.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+                           BodyLog.self, MuscleFeedback.self, Measurement.self, Soreness.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     }
 
     @MainActor func testExportThenRestoreAddsOnlyMissing() throws {

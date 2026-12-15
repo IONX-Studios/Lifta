@@ -20,6 +20,15 @@ import WatchKit
         }
     }
 
+    /// Live numbers: worth sending only while the phone is listening, never queued.
+    func sendVitals(bpm: Double, energy: Double) {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else { return }
+        session.sendMessage(SyncCoding.encode(WatchCommand.vitals(bpm: bpm, energy: energy), key: SyncCoding.commandKey), replyHandler: nil) { error in
+            print("WatchSync: vitals not delivered: \(error)")
+        }
+    }
+
     /// Applies the command locally right away, then delivers it to the phone (queued if out of range).
     func send(_ cmd: WatchCommand) {
         if let s = snapshot { set(s.applying(cmd)) }

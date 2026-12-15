@@ -43,6 +43,7 @@ final class PhoneSync: NSObject, WCSessionDelegate {
     }
 
     @MainActor private func handle(_ cmd: WatchCommand) {
+        if case let .vitals(bpm, energy) = cmd { WatchVitals.shared.update(bpm: bpm, energy: energy); return }
         guard let ctx = container?.mainContext, let timer else { return }
         let active = Store.all(Workout.self, ctx).first { $0.end == nil }
         switch cmd {
@@ -58,6 +59,7 @@ final class PhoneSync: NSObject, WCSessionDelegate {
             timer.setTarget(t)
         case .endRest:
             timer.stop()
+        case .vitals: break
         case .startNext:
             guard active == nil else { break }
             let plans = Store.all(Plan.self, ctx).sorted { $0.created < $1.created }

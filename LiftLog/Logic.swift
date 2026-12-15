@@ -185,15 +185,6 @@ enum FeedbackRule {
     }
 }
 
-func fmtTime(_ s: Int) -> String {
-    let a = abs(s)
-    return (s < 0 ? "-" : "") + "\(a / 60):" + String(format: "%02d", a % 60)
-}
-
-func fmtWeight(_ w: Double) -> String {
-    w.rounded() == w ? String(Int(w)) : String(format: "%.1f", w)
-}
-
 /// Keeps the same muscle from being trained twice in a row, otherwise keeps the original order.
 enum Order {
     static func spread(_ muscles: [String]) -> [Int] {

@@ -68,6 +68,7 @@ struct WorkoutView: View {
                         .font(.caption).foregroundStyle(voice.problem == nil ? Color.green : Color.orange).lineLimit(2)
                 }
             }
+            LiveVitalsRow(workout: workout).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             if overview { overviewSections } else { fullSections }
             Section {
                 HStack(spacing: 8) {
@@ -93,6 +94,7 @@ struct WorkoutView: View {
                         }
                     }
                 } label: { Label("More volume", systemImage: "plus.square.on.square") }
+                Button { Router.shared.quickLog = true } label: { Label("Log fast: type your sets", systemImage: "bolt.fill") }
                 Button { picking = true } label: { Label("Add exercise", systemImage: "plus") }
                 Button { finishing = true } label: { Label("Finish workout", systemImage: "flag.checkered") }.bold()
             }

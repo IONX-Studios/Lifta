@@ -42,8 +42,14 @@ struct HomeView: View {
                     hero
                     VStack(alignment: .leading, spacing: 12) {
                         if let w = SorenessCard.due(finished, answered: soreness) { SorenessCard(workout: w).padding(.top, 4) }
+                        if !finished.isEmpty {
+                            SectionHeader(title: "Recovery").padding(.top, 4)
+                            RecoveryCard()
+                        }
                         SectionHeader(title: "Quick actions").padding(.top, 4)
                         quickActions
+                        SectionHeader(title: "Health").padding(.top, 8)
+                        HealthCard()
                         SectionHeader(title: "Your body").padding(.top, 8)
                         BodyMapCard()
                         if !suggestions.isEmpty {
@@ -184,6 +190,7 @@ struct HomeView: View {
     private var quickActions: some View {
         HStack(spacing: 8) {
             action("Check-in", "scalemass") { sheet = .checkIn }
+            action("Log fast", "bolt.fill") { Router.shared.quickLog = true }
             action("Empty", "plus") { if active == nil { start(nil) } else { tab = .workout } }
             action("Gym", "mappin.and.ellipse") { sheet = .gym }
             action("Goal", "target") { sheet = .goal }

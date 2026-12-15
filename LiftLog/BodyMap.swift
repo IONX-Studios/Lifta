@@ -53,18 +53,6 @@ enum MuscleMap {
         return out
     }
 
-    /// When each muscle last did hard work (main muscle only).
-    static func lastTrained(_ workouts: [Workout]) -> [String: Date] {
-        var out: [String: Date] = [:]
-        for w in workouts {
-            for e in w.entries {
-                guard let d = e.sets.filter(\.isHard).compactMap(\.doneAt).max() else { continue }
-                out[e.muscle] = max(out[e.muscle] ?? .distantPast, d)
-            }
-        }
-        return out
-    }
-
     /// Lifta muscles → 0–1 heat per drawing region (the strongest muscle wins a shared region).
     static func heat(_ muscles: [String: Double]) -> [String: Double] {
         var out: [String: Double] = [:]
@@ -196,15 +184,16 @@ struct BodyMapCard: View {
     var body: some View {
         let cal = Calendar.current
         let weekStart = cal.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
-        let last = MuscleMap.lastTrained(Array(finished.prefix(30)))
-        let fresh = muscleOrder.filter { (last[$0].map { Date.now.timeIntervalSince($0) } ?? .infinity) > 48 * 3600 }
+        let states = RecoveryData.states(finished, soreness: soreness)
+        let tired = states.filter { !$0.isReady }
+        let fresh = muscleOrder.filter { m in !tired.contains { $0.muscle == m } }
         let heat: [String: Double] = {
             switch mode {
             case .week:
                 return MuscleMap.heat(MuscleMap.sets(Array(finished.prefix(14)), since: weekStart, library: Store.library(ctx)).mapValues { $0 / 12 })
             case .recovery:
-                // Bright = still recovering; fades over 72 h.
-                return MuscleMap.heat(last.mapValues { max(0, 1 - Date.now.timeIntervalSince($0) / (72 * 3600)) })
+                // Bright = just trained; fades to nothing when it should be recovered.
+                return MuscleMap.heat(Dictionary(tired.map { ($0.muscle, max(0.15, $0.left)) }, uniquingKeysWith: { a, _ in a }))
             case .sore:
                 let recent = soreness.filter { Date.now.timeIntervalSince($0.date) < 4 * 86_400 }
                 var m: [String: Double] = [:]
@@ -235,7 +224,7 @@ struct BodyMapCard: View {
     private func caption(fresh: [String]) -> String {
         switch mode {
         case .week: return "Brighter = more sets this week (12+ hard sets is full). Tap a muscle for its exercises."
-        case .recovery: return fresh.isEmpty ? "Everything was trained in the last 2 days." : "Fresh: " + fresh.joined(separator: ", ")
+        case .recovery: return fresh.isEmpty ? "Everything is still recovering." : "Ready: " + fresh.joined(separator: ", ")
         case .sore: return "From your soreness check-ins over the last 4 days."
         }
     }
@@ -333,10 +322,12 @@ struct SorenessCard: View {
     }
 
     private func save(_ muscles: Set<String>) {
-        // A "none" row marks the workout as answered so the card goes away.
-        if muscles.isEmpty { ctx.insert(Soreness(muscle: "", level: 0, workoutStart: workout.start)) }
+        // Level 0 = not sore, so the muscles you didn't pick count as recovered.
+        let trained = Set(workout.entries.filter { $0.sets.contains(where: \.isHard) }.map(\.muscle))
+        for m in trained.subtracting(muscles) { ctx.insert(Soreness(muscle: m, level: 0, workoutStart: workout.start)) }
         for m in muscles { ctx.insert(Soreness(muscle: m, level: level, workoutStart: workout.start)) }
         try? ctx.save()
+        if !muscles.isEmpty { RecoveryData.remind(finished: Store.all(Workout.self, ctx), ctx) }
     }
 
     /// The workout to ask about: finished 12–48 h ago and not answered yet.

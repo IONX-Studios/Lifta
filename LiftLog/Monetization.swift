@@ -54,6 +54,8 @@ import UIKit
             case .userCancelled: return nil
             @unknown default: return nil
             }
+        } catch StoreKitError.userCancelled {
+            return nil
         } catch {
             print("ProStore: purchase failed: \(error)")
             return "Purchase failed: \(error.localizedDescription)"
@@ -71,12 +73,18 @@ import UIKit
 /// (add the SDK package, GADApplicationIdentifier and SKAdNetworkItems to Info.plist, and real ad unit ids).
 @MainActor @Observable final class Ads {
     static let shared = Ads()
-    /// Set when a workout is saved; the Workout tab shows one full-screen ad.
+    /// Set when an ad is due; the Workout tab shows it once no workout is running.
     var interstitialPending = false
+    private static let countKey = "workoutsSinceAd"
+
+    /// One full-screen ad after every other workout: none, ad, none, ad…
+    nonisolated static func next(since: Int) -> (show: Bool, since: Int) { since >= 1 ? (true, 0) : (false, since + 1) }
 
     func workoutFinished() {
         guard !ProStore.shared.isPro else { return }
-        interstitialPending = true
+        let r = Self.next(since: UserDefaults.standard.integer(forKey: Self.countKey))
+        UserDefaults.standard.set(r.since, forKey: Self.countKey)
+        if r.show { interstitialPending = true }
     }
 }
 
@@ -102,7 +110,7 @@ struct AdBanner: View {
     }
 }
 
-/// The one full-screen ad after a saved workout. Closable after 3 seconds.
+/// The full-screen ad after every other saved workout. Closable after 3 seconds.
 struct InterstitialAd: View {
     @Environment(\.dismiss) private var dismiss
     @State private var left = 3
@@ -122,7 +130,7 @@ struct InterstitialAd: View {
             Spacer()
             Image(systemName: "megaphone").font(.system(size: 56)).foregroundStyle(Color.accent)
             Text("Full-screen ad").font(.title.bold())
-            Text("Free Lifta shows one of these after each saved workout. Pro removes every ad.")
+            Text("Free Lifta shows one of these after every other workout. Pro removes every ad.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Spacer()
             Button("Go ad-free · $4.99/month") { showPro = true }.buttonStyle(PrimaryButtonStyle())
@@ -159,7 +167,7 @@ struct ProView: View {
                     Text("Every feature stays free, ranks and Crew included. Pro removes ads. That's it.")
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
-                        tier("Free", "$0", "Banners on Home, Workout and Progress, and one full-screen ad after a workout. Never mid-set.", false)
+                        tier("Free", "$0", "Banners on Home, Workout and Progress, and a full-screen ad after every other workout. Never mid-set.", false)
                         tier("Pro", pro.product?.displayPrice.appending("/mo") ?? "$4.99/mo", "No ads anywhere. Cancel anytime in Settings.", true)
                     }
                     if pro.isPro {

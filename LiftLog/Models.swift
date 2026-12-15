@@ -318,11 +318,11 @@ extension PartnerSet: LoggableSet {}
     static let names = ["Neck", "Shoulders", "Chest", "Arms", "Waist", "Hips", "Thighs"]
 }
 
-/// Next-day soreness for one muscle after a workout. muscle "" level 0 = answered "not sore".
+/// How sore one muscle is after a workout. Level 0 = not sore any more (older rows use muscle "" for "nothing is sore").
 @Model final class Soreness {
     var date: Date
     var muscle: String
-    /// 1 mild, 2 sore, 3 very sore.
+    /// 0 recovered, 1 mild, 2 sore, 3 very sore.
     var level: Int
     var workoutStart: Date?
 

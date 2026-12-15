@@ -93,11 +93,18 @@ struct RootView: View {
             LiveRest.sync(active.first, timer: timer)
         }
         .sheet(isPresented: $router.checkIn) { CheckInSheet(workout: finished.first) }
+        .sheet(isPresented: $router.quickLog) { QuickLogSheet { tab = .workout } }
+        .sheet(item: $router.importing) { ImportSheet(url: $0.url) }
         .sheet(item: $shared) { ImportPlanSheet(payload: $0.payload) }
+        .onChange(of: active.first?.doneSets) { WidgetSync.push(ctx) }
         .onOpenURL { url in
+            if url.isFileURL { router.importing = ImportRequest(url: url); return }
+            if url.scheme == PlanShare.scheme, url.host == "train" { tab = .workout; return }
+            if url.scheme == PlanShare.scheme, url.host == "log" { router.quickLog = true; return }
             if let p = PlanShare.parse(url) { shared = SharedPlan(payload: p) } else { print("RootView: ignored link \(url.absoluteString.prefix(80))") }
         }
         .onChange(of: phase, initial: true) { _, p in
+            WidgetSync.push(ctx)
             if p == .active {
                 HealthSync.syncAll(ctx)
                 // Photo work waits until the app has settled, so opening it stays smooth.

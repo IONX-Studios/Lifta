@@ -96,7 +96,7 @@ extension MeView {
     }
 }
 
-/// Crew: friends. Sharing workouts by link works now; live sessions need the App Store build (CloudKit).
+/// Crew: friends and their workouts (Crew.swift), plus sending a workout by link, which needs no account.
 struct CrewView: View {
     @Query(sort: \Plan.created) private var plans: [Plan]
 
@@ -104,8 +104,10 @@ struct CrewView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Train with friends. Send a workout now; live sessions turn on with the App Store release.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    if Crew.shared.available { CrewHome() } else {
+                        Text("Train with friends. This build has no Crew server set up, so you can send workouts by link.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                     Eyebrow(text: "Send a workout")
                     if plans.isEmpty {
                         Text("Save a workout first, then send it here.").foregroundStyle(.secondary).card()
@@ -126,10 +128,9 @@ struct CrewView: View {
                         }
                         .card()
                     }
-                    Eyebrow(text: "Coming with the App Store release").padding(.top, 6)
+                    Eyebrow(text: "Coming next").padding(.top, 6)
                     feature("arrow.left.arrow.right", "Share a machine", "Alternate sets on one machine. When you tap Done, your partner gets a \u{201C}your turn\u{201D} alert and you get a rest timer for a superset.")
                     feature("person.3", "Same workout, live", "Run the same workout on both phones and see each other's sets as they happen.")
-                    feature("list.bullet.rectangle", "Friends' feed", "See finished workouts, react, comment, and save one with a tap.")
                     feature("trophy", "Leaderboards and monthly challenges", "Ranks and volume against your Crew and your gym.")
                 }
                 .padding(.horizontal, 20).padding(.bottom, 24)

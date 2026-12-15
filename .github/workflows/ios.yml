@@ -7,9 +7,29 @@ defaults:
   run:
     shell: bash
 jobs:
+  crew-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check who can see what
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -f supabase/tests/stub.sql
+          for f in supabase/migrations/*.sql; do psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -f "$f"; done
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/crew.sql
   build:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 60
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
     steps:
       - uses: actions/checkout@v4
       - name: Use newest Xcode
@@ -25,12 +45,12 @@ jobs:
       - name: Build unsigned IPA
         run: |
           xcodebuild build -project LiftLog.xcodeproj -scheme LiftLog -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+            -derivedDataPath build SUPABASE_URL="$SUPABASE_URL" SUPABASE_KEY="$SUPABASE_KEY" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/LiftLog.app Payload/
           ls Payload/LiftLog.app/PlugIns
           zip -qr Lifta-unsigned.ipa Payload
-          # Same app, ad-hoc signed with the HealthKit entitlement so SideStore requests it.
-          codesign --force --sign - Payload/LiftLog.app/PlugIns/*.appex
+          # Same app, ad-hoc signed with HealthKit and the widget's App Group so SideStore requests them.
+          codesign --force --sign - --entitlements ci/widget.entitlements Payload/LiftLog.app/PlugIns/*.appex
           codesign --force --sign - --entitlements ci/health.entitlements Payload/LiftLog.app
           codesign -d --entitlements - Payload/LiftLog.app
           zip -qr Lifta-health.ipa Payload
@@ -38,9 +58,10 @@ jobs:
         run: |
           xcodebuild build -project LiftLog.xcodeproj -scheme LiftLog -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO -quiet
+            SUPABASE_URL="$SUPABASE_URL" SUPABASE_KEY="$SUPABASE_KEY" CODE_SIGNING_ALLOWED=NO -quiet
           (cd simbuild/Build/Products/Debug-iphonesimulator && zip -qr "$GITHUB_WORKSPACE/Lifta-simulator.zip" LiftLog.app)
       - name: Upload to Appetize (only when the APPETIZE_API_KEY secret is set)
+        continue-on-error: true
         env:
           APPETIZE_API_KEY: ${{ secrets.APPETIZE_API_KEY }}
           APPETIZE_PUBLIC_KEY: ${{ vars.APPETIZE_PUBLIC_KEY }}
@@ -62,3 +83,19 @@ jobs:
           path: |
             Lifta-unsigned.ipa
             Lifta-health.ipa
+      # Last, so a watch problem never holds back the iPhone app.
+      - name: Build the watch app and launch it in the Watch simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in sorted(d.items(), reverse=True) if 'watchOS' in k for x in v))")
+          xcodebuild build -project LiftLog.xcodeproj -scheme LiftLogWatch -destination "id=$UDID" -derivedDataPath watchbuild CODE_SIGNING_ALLOWED=NO -quiet
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" watchbuild/Build/Products/Debug-watchsimulator/LiftLogWatch.app
+          xcrun simctl launch "$UDID" app.liftlog.ios.watchkitapp
+          sleep 15
+          xcrun simctl io "$UDID" screenshot watch.png
+          xcrun simctl spawn "$UDID" launchctl list | grep app.liftlog.ios.watchkitapp   # still running, so it didn't crash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lifta-watch-screenshot
+          path: watch.png

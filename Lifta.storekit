@@ -1,0 +1,33 @@
+{
+  "identifier" : "7B1F0C52",
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
+  "settings" : { "_storefront" : "USA", "_locale" : "en_US" },
+  "subscriptionGroups" : [
+    {
+      "id" : "21500001",
+      "localizations" : [],
+      "name" : "Lifta Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "4.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6500000001",
+          "introductoryOffer" : null,
+          "localizations" : [
+            { "description" : "Removes every ad.", "displayName" : "Lifta Pro", "locale" : "en_US" }
+          ],
+          "productID" : "app.spotter.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Lifta Pro monthly",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : { "major" : 3, "minor" : 0 }
+}
