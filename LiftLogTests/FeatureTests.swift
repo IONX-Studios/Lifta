@@ -64,13 +64,13 @@ final class ImportTests: XCTestCase {
     }
 
     func testStrong() throws {
-        let f = try read("""
+        let f = try read(#"""
         Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE
         2026-01-05 18:33:12,"Push, heavy",1h 5m,Bench Press (Barbell),W,95,10,0,0,"easy ""warm""",,
         2026-01-05 18:33:12,"Push, heavy",1h 5m,Bench Press (Barbell),1,185,8,0,0,,,8
         2026-01-05 18:33:12,"Push, heavy",1h 5m,Bench Press (Barbell),Rest Timer,0,0,0,120,,,
         2026-01-07 18:00:00,Legs,50m,Pendulum Squat,1,200,10,0,0,,,
-        """)
+        """#)
         XCTAssertTrue(f.asksUnit)
         XCTAssertEqual(f.file.workouts.map(\.name), ["Push, heavy", "Legs"])
         let w = f.file.workouts[0]
