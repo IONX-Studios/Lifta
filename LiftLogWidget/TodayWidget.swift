@@ -18,7 +18,7 @@ struct TodayEntry: TimelineEntry {
 }
 
 struct TodayProvider: TimelineProvider {
-    private static let sample = WidgetData(next: "Pull A", streak: 4, days: [.now], target: 4, recovering: [.init(name: "Chest", readyAt: .now.addingTimeInterval(9 * 3600))])
+    private static let sample = WidgetData(next: "Pull A", streak: 4, days: [.now], target: 4, recovering: [.init(name: "Chest", readyAt: Date.now.addingTimeInterval(32_400.0))])
 
     func placeholder(in context: Context) -> TodayEntry { TodayEntry(date: .now, data: Self.sample) }
     func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {
