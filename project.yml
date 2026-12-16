@@ -53,6 +53,8 @@ targets:
         SUPABASE_URL: ""
         SUPABASE_KEY: ""
         TARGETED_DEVICE_FAMILY: "1"
+        # Simulator only, so Health and the widget work there. Device builds are signed by SideStore.
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": ci/health.entitlements
   LiftLogWidget:
     type: app-extension
     platform: iOS
@@ -66,6 +68,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios.widget
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": ci/widget.entitlements
         TARGETED_DEVICE_FAMILY: "1"
   # Built and launched in the Watch simulator by CI. Not embedded in the iPhone app: SideStore can't install watch apps.
   # With the paid account, add "- target: LiftLogWatch" to LiftLog's dependencies.
@@ -99,7 +102,24 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios.tests
     dependencies:
       - target: LiftLog
+  # Two simulators using the app together (ci/two-phones).
+  LiftLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [LiftLogUITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.liftlog.ios.uitests
+    dependencies:
+      - target: LiftLog
 schemes:
+  TwoPhones:
+    build:
+      targets:
+        LiftLog: all
+    test:
+      targets: [LiftLogUITests]
   LiftLog:
     build:
       targets:

@@ -376,7 +376,7 @@ struct CrewFriend: Identifiable, Equatable {
         let d = UserDefaults.standard
         guard session != nil, d.bool(forKey: Self.shareKey) else { return }
         let since = Date(timeIntervalSince1970: d.double(forKey: Self.sinceKey))
-        let drafts = Store.all(Workout.self, ctx).filter { $0.end != nil && $0.start >= since }.compactMap(CrewDraft.init)
+        let drafts = Store.all(Workout.self, ctx).filter { ($0.end ?? .distantPast) >= since }.compactMap(CrewDraft.init)
         var posted = Set(d.stringArray(forKey: Self.postedKey) ?? [])
         var new = false
         for draft in drafts where !posted.contains(draft.started_at) {
