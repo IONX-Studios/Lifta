@@ -33,7 +33,7 @@ jobs:
   two-phones:
     if: ${{ inputs.two_phones }}
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Use newest Xcode

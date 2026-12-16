@@ -142,6 +142,10 @@ enum HealthSync {
             return nil
         } catch {
             print("HealthSync: authorization failed: \(error)")
+            // Only a missing entitlement is the install's fault; a timeout or a closed sheet can just be tried again.
+            guard error.localizedDescription.localizedCaseInsensitiveContains("entitlement") else {
+                return "Apple Health didn't connect (\(error.localizedDescription)). Try again."
+            }
             return "This install can't use Apple Health (\(error.localizedDescription)). Install the Lifta-health build from SideStore to enable it."
         }
     }

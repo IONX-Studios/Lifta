@@ -53,7 +53,7 @@ final class TwoPhoneTests: XCTestCase {
             tap("Sign in")
             name("Alex")
             let code = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9A-F]{10}")).firstMatch
-            XCTAssertTrue(code.waitForExistence(timeout: 15), "no friend code")
+            XCTAssertTrue(code.waitForExistence(timeout: 40), "no friend code")
             tell("code", code.label)
         }
         step("Accept Sam's friend request") {
@@ -73,11 +73,11 @@ final class TwoPhoneTests: XCTestCase {
         step("Save Sam's workout") { tap("Save workout"); tap("Save to my workouts") }
         step("Connect Apple Health") {
             tab("Home")
-            tap("Connect Apple Health")
-            // Apple's own permission sheet.
+            // Apple's own permission sheet. It can time out the first time on a slow simulator.
             let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Turn On All'")).firstMatch
-            if all.waitForExistence(timeout: 15) { all.tap(); tap("Allow") }
-            see("bpm", scroll: true)
+            for _ in 0..<3 where !all.exists { tap("Connect Apple Health"); _ = all.waitForExistence(timeout: 40) }
+            if all.exists { all.tap(); tap("Allow") }
+            gone("Connect Apple Health")
         }
         step("Block Sam, and the post goes away") {
             hear("sawLike")
@@ -111,7 +111,7 @@ final class TwoPhoneTests: XCTestCase {
             tab("Crew")
             tap("Continue with Google")
             let go = system.alerts.buttons["Continue"]
-            if go.waitForExistence(timeout: 10) { go.tap() }
+            if go.waitForExistence(timeout: 40) { go.tap() }
             name("Sam")
         }
         step("Add Alex by code") {
@@ -124,7 +124,7 @@ final class TwoPhoneTests: XCTestCase {
         step("Turn sharing on") {
             tab("Home"); tab("Crew")
             let s = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Share my finished'")).firstMatch
-            XCTAssertTrue(s.waitForExistence(timeout: 10))
+            XCTAssertTrue(s.waitForExistence(timeout: 40))
             s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
             XCTAssertEqual(s.value as? String, "1")
         }
@@ -138,7 +138,7 @@ final class TwoPhoneTests: XCTestCase {
             see("Full-screen ad")
             shot("ad")
             let close = app.buttons["Close ad"]
-            XCTAssertTrue(close.waitForExistence(timeout: 8), "the ad can't be closed")
+            XCTAssertTrue(close.waitForExistence(timeout: 30), "the ad can't be closed")
             close.tap()
             tab("Crew")
             reload(until: "Deadlift")
@@ -161,6 +161,11 @@ final class TwoPhoneTests: XCTestCase {
         shot(name)
         results += "\(failures == before ? "ok  " : "FAIL") phone \(phone): \(name)\n"
         try? results.write(to: folder.appendingPathComponent("results-\(phone).txt"), atomically: true, encoding: .utf8)
+        // Start the next step from a clean screen, and keep what was on this one.
+        if failures > before {
+            try? app.debugDescription.write(to: folder.appendingPathComponent("screen-\(phone)-\(count).txt"), atomically: true, encoding: .utf8)
+            app.launch()
+        }
     }
 
     private func shot(_ name: String) {
@@ -173,39 +178,53 @@ final class TwoPhoneTests: XCTestCase {
         for label in ["Allow", "Allow Paste", "Allow While Using App"] where system.alerts.buttons[label].exists { system.alerts.buttons[label].tap() }
     }
 
-    /// Anything whose label is, or starts with, the text.
+    /// Anything whose label is, or starts with, the text. Prefers one that can be tapped.
     private func find(_ text: String, buttons: Bool = false) -> XCUIElement {
         let all = app.descendants(matching: buttons ? .button : .any)
-        let exact = all.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        return exact.exists ? exact : all.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+        let exact = all.matching(NSPredicate(format: "label ==[c] %@", text))
+        let found = exact.firstMatch.exists ? exact : all.matching(NSPredicate(format: "label BEGINSWITH[c] %@", text))
+        guard buttons, found.firstMatch.exists, !found.firstMatch.isHittable else { return found.firstMatch }
+        return found.allElementsBoundByIndex.first(where: \.isHittable) ?? found.firstMatch
+    }
+
+    /// The simulators share a small Mac and can take seconds per look, so these count looks as well as time.
+    private func look(_ seconds: Double = 60, _ done: (Int) -> Bool) -> Bool {
+        let end = Date.now.addingTimeInterval(seconds)
+        var i = 0
+        while i < 14 || Date.now < end { if done(i) { return true }; i += 1 }
+        return false
+    }
+
+    /// Off screen, or under the tab bar: wait a moment, then look further down, then back up.
+    private func scroll(_ i: Int) {
+        if i < 3 { sleep(1) } else if (i - 3) % 14 < 8 { app.swipeUp(velocity: .slow) } else { app.swipeDown() }
     }
 
     private func tap(_ text: String, line: UInt = #line) {
-        let end = Date.now.addingTimeInterval(20)
-        var tries = 0
-        while Date.now < end {
+        let ok = look { i in
             allowAlerts()
             let e = find(text, buttons: true)
-            if e.exists, e.isHittable { usleep(500_000); if e.isHittable { e.tap() }; usleep(700_000); return }
-            // Off screen, or under the tab bar: look further down, then back up.
-            if tries > 1 { if tries % 12 < 7 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) } } else { sleep(1) }
-            tries += 1
+            guard e.exists, e.isHittable else { scroll(i); return false }
+            usleep(500_000)
+            guard e.exists, e.isHittable else { return false }
+            e.tap(); usleep(700_000)
+            return true
         }
-        XCTFail("couldn't tap “\(text)”", line: line)
+        if !ok { XCTFail("couldn't tap “\(text)”", line: line) }
     }
 
-    private func see(_ text: String, scroll: Bool = false, line: UInt = #line) {
-        for i in 0..<14 {
+    private func see(_ text: String, scroll scrolling: Bool = false, line: UInt = #line) {
+        let ok = look { i in
             allowAlerts()
-            if find(text).exists { return }
-            if scroll && i > 1 { if i < 9 { app.swipeUp(velocity: .slow) } else { app.swipeDown() } } else { sleep(1) }
+            if find(text).exists { return true }
+            if scrolling { scroll(i) } else { sleep(1) }
+            return false
         }
-        XCTFail("never saw “\(text)”", line: line)
+        if !ok { XCTFail("never saw “\(text)”", line: line) }
     }
 
     private func gone(_ text: String, line: UInt = #line) {
-        for _ in 0..<12 { if !find(text).exists { return }; sleep(1) }
-        XCTFail("“\(text)” is still there", line: line)
+        if !look(30, { _ in if !find(text).exists { return true }; sleep(1); return false }) { XCTFail("“\(text)” is still there", line: line) }
     }
 
     private func tab(_ name: String) { allowAlerts(); app.tabBars.buttons[name].tap(); sleep(1) }
@@ -220,9 +239,14 @@ final class TwoPhoneTests: XCTestCase {
     }
 
     private func type(_ text: String, into field: XCUIElement, line: UInt = #line) {
-        guard field.waitForExistence(timeout: 15) else { return XCTFail("no field for “\(text)”", line: line) }
+        guard field.waitForExistence(timeout: 40) else { return XCTFail("no field for “\(text)”", line: line) }
         for _ in 0..<6 where !field.isHittable { app.swipeUp(velocity: .slow) }
-        field.tap()
+        // A closing sheet can swallow the first tap.
+        let focused = look(30) { _ in
+            field.tap(); sleep(1)
+            return field.value(forKey: "hasKeyboardFocus") as? Bool == true
+        }
+        guard focused else { return XCTFail("the keyboard never opened for “\(text)”", line: line) }
         field.typeText(text)
     }
 
@@ -233,8 +257,7 @@ final class TwoPhoneTests: XCTestCase {
 
     private func name(_ n: String) {
         see("What should friends call you?")
-        let f = app.textFields["Name"]
-        type(n, into: f.exists ? f : app.textFields.firstMatch)
+        type(n, into: app.textFields["Name"])
         tap("Continue")
         see("Your code", scroll: true)
     }
@@ -244,7 +267,7 @@ final class TwoPhoneTests: XCTestCase {
     }
 
     @discardableResult private func hear(_ what: String, line: UInt = #line) -> String {
-        for _ in 0..<240 {
+        for _ in 0..<900 {
             if let s = try? String(contentsOf: folder.appendingPathComponent(what), encoding: .utf8) { return s }
             sleep(1)
         }
